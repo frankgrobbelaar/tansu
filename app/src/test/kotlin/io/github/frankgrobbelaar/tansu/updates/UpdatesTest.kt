@@ -234,7 +234,15 @@ class UpdatesTest {
 
     @Test
     fun `release notes give one change per bullet, with the lines it wraps onto`() {
-        val notes = "The first version.\n\n- Browse the phone,\n  and servers.\n- Jobs.\n"
+        val notes =
+            """
+            The first version.
+
+            - Browse the phone,
+              and servers.
+            - Jobs.
+            """
+                .trimIndent() + "\n"
         assertEquals(listOf("Browse the phone, and servers.", "Jobs."), changesIn(notes))
     }
 

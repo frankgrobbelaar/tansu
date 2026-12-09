@@ -245,7 +245,7 @@ class ServerFormViewModelTest {
     fun `a whole SMB address pasted as the share is its share and folder`() = runTest {
         val typed =
             mapOf(
-                "\\\\nas\\Media\\Photos" to ("Media" to "Photos"),
+                """\\nas\Media\Photos""" to ("Media" to "Photos"),
                 "smb://nas/Media/Photos/" to ("Media" to "Photos"),
                 "//nas/Media/Photos" to ("Media" to "Photos"),
                 "smb://nas/My%20Photos" to ("My Photos" to ""),
