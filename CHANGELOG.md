@@ -5,6 +5,9 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+- Typing in a server's details no longer pushes the form up under the status bar: the form makes
+  room for the keyboard instead.
+
 ## 0.5.0 - 2026-11-13
 
 Jobs survive Android closing tansu and carry on where a file broke off; quicker photo grids,
