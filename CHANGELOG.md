@@ -9,8 +9,9 @@ What changed in each version of tansu, newest first, in plain words. A release m
   room for the keyboard instead.
 - When an SFTP server's connection breaks just as tansu sends something, as when the phone moves
   from Wi-Fi to mobile data, tansu connects again, where it could close.
-- A file an SFTP server can't read or write fails on its own and the job goes on, rather than
-  pausing the job as if the server were lost.
+- A file a server can't read or write, as one another program has locked on an SMB share, fails
+  on its own and the job goes on, rather than pausing the job as if the server were lost.
+- Anything unexpected from an SMB server counts as a dropped connection, where tansu could close.
 - A damaged private key file says it can't be read, where tansu could close.
 - Files copied or opened from an SFTP server come down once: tansu asked for up to 4 MB more of
   each than it needed, so a folder of photos sent nearly twice the data.

@@ -56,7 +56,9 @@ connection lost, so the next call connects anew rather than tripping. A key file
 reading, in whatever way, is one tansu can't open. Streams fail only with I/O exceptions, as
 streams do: the server refusing a read or write (a full disk, no access, or a disk it can't read)
 is a refusal, which fails that file at once; anything else is the connection, which jobs wait
-out.
+out. smbj's failures are told apart the same way: any runtime failure of its own is a dropped
+connection, and a stream the server turns down (a full share, a lock or a disk error) is refused,
+while one whose session the server ended is tried again on a new one.
 
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server

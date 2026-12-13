@@ -13,7 +13,6 @@ import com.hierynomus.security.bc.BCSecurityProvider
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
-import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session as SmbSession
 import com.hierynomus.smbj.share.DiskShare
@@ -94,7 +93,7 @@ class SmbFileSystem(
                     SMB2CreateDisposition.FILE_OPEN,
                     null,
                 )
-            opened(SmbInput(file, offset))
+            opened(SmbInput(file, offset, path))
         }
     }
 
@@ -291,12 +290,13 @@ class SmbFileSystem(
                 "STATUS_DISK_FULL" -> FileSystemException.NoSpace(path)
                 in NOT_FOUND -> FileSystemException.NotFound(path)
                 // The server ended the session or the share: connect again.
-                in GONE -> FileSystemException.Unreachable(server.host, e)
+                in SESSION_GONE -> FileSystemException.Unreachable(server.host, e)
                 else -> FileSystemException.Unreadable(path, e)
             }
-        } catch (e: SMBRuntimeException) {
-            // smbj's own failures that aren't the server answering no: a dropped connection.
-            throw FileSystemException.Unreachable(server.host, e)
+        } catch (expected: RuntimeException) {
+            // smbj's own failures, of whatever kind, not the server answering no: a dropped
+            // connection, a request that timed out, or smbj tripping over what one left.
+            throw FileSystemException.Unreachable(server.host, expected)
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         }
@@ -339,12 +339,6 @@ class SmbFileSystem(
                 "STATUS_PASSWORD_EXPIRED",
                 "STATUS_PASSWORD_MUST_CHANGE",
             )
-        val GONE =
-            setOf(
-                "STATUS_USER_SESSION_DELETED",
-                "STATUS_NETWORK_SESSION_EXPIRED",
-                "STATUS_NETWORK_NAME_DELETED",
-            )
         val NOT_FOUND =
             setOf(
                 "STATUS_OBJECT_NAME_NOT_FOUND",
@@ -363,13 +357,24 @@ class SmbFileSystem(
  */
 private const val READ_CHUNK = 256 * 1024
 
+/** What the server says when it's ended the session or the share. */
+private val SESSION_GONE =
+    setOf(
+        "STATUS_USER_SESSION_DELETED",
+        "STATUS_NETWORK_SESSION_EXPIRED",
+        "STATUS_NETWORK_NAME_DELETED",
+    )
+
 /**
  * A file on the share read from [position] on, a chunk at a time, and the next chunk only once the
- * last is used up, so a stream closed early leaves nothing on its way. smbj's failures become I/O
- * ones: a read the server turns down fails, rather than ending the file early as smbj's own stream
- * does.
+ * last is used up, so a stream closed early leaves nothing on its way. It fails as [smbIo] says: a
+ * read the server turns down fails, rather than ending the file early as smbj's own stream does.
  */
-private class SmbInput(private val file: File, private var position: Long) : InputStream() {
+private class SmbInput(
+    private val file: File,
+    private var position: Long,
+    private val path: String,
+) : InputStream() {
     private val chunk = ByteArray(READ_CHUNK)
     private var next = 0
     private var held = 0
@@ -388,13 +393,13 @@ private class SmbInput(private val file: File, private var position: Long) : Inp
 
     override fun available(): Int = held - next
 
-    override fun close() = smbIo { file.close() }
+    override fun close() = smbIo(path) { file.close() }
 
     /** Whether there's more to read, asking the server for the next chunk if need be. */
     private fun fill(): Boolean {
         if (next < held) return true
         if (ended) return false
-        val read = smbIo { file.read(chunk, position, 0, chunk.size) }
+        val read = smbIo(path) { file.read(chunk, position, 0, chunk.size) }
         if (read <= 0) {
             ended = true
             return false
@@ -408,35 +413,19 @@ private class SmbInput(private val file: File, private var position: Long) : Inp
 
 private const val BYTE = 0xFF
 
-/**
- * A file on the share written from its start, as a stream. smbj's failures become I/O ones; a full
- * share or a refusal is said as one, so it isn't waited out like a dropped connection.
- */
+/** A file on the share written from [start] on, as a stream. It fails as [smbIo] says. */
 private class SmbOutput(private val file: File, private val path: String, start: Long = 0) :
     OutputStream() {
     private var position = start
 
     override fun write(byte: Int) = write(byteArrayOf(byte.toByte()), 0, 1)
 
-    override fun write(buffer: ByteArray, offset: Int, length: Int) = refusals {
-        position += file.write(buffer, position, offset, length)
-    }
-
-    override fun close() = refusals { file.close() }
-
-    private inline fun refusals(block: () -> Unit) {
-        try {
-            block()
-        } catch (e: SMBApiException) {
-            throw when (e.status.name) {
-                "STATUS_DISK_FULL" -> StreamRefused(FileSystemException.NoSpace(path))
-                "STATUS_ACCESS_DENIED" -> StreamRefused(FileSystemException.AccessDenied(path))
-                else -> IOException(e)
-            }
-        } catch (e: SMBRuntimeException) {
-            throw IOException(e)
+    override fun write(buffer: ByteArray, offset: Int, length: Int) =
+        smbIo(path) {
+            position += file.write(buffer, position, offset, length)
         }
-    }
+
+    override fun close() = smbIo(path) { file.close() }
 }
 
 /**
@@ -452,15 +441,32 @@ private inline fun quietly(block: () -> Unit) {
         block()
     } catch (_: IOException) {
         // Gone already.
-    } catch (_: SMBRuntimeException) {
-        // The server answered the goodbye with an error: still gone.
+    } catch (_: RuntimeException) {
+        // The server answered the goodbye with an error, or smbj tripped over what's left: gone.
     }
 }
 
-/** Runs smbj [block], turning its runtime failures into the I/O failures streams promise. */
-private inline fun <T> smbIo(block: () -> T): T =
+/**
+ * Runs smbj [block] on the file at [path], turning its failures into the ones streams promise. The
+ * server refusing, as with a full share, a lock or a disk error, is a [StreamRefused], so it isn't
+ * waited out like a dropped connection. The server ending the session is an I/O failure, to try
+ * again on a new one, as is anything else of smbj's: a dropped connection or a request that timed
+ * out, which smbj says as its own failures, or smbj tripping over itself.
+ */
+internal inline fun <T> smbIo(path: String, block: () -> T): T =
     try {
         block()
-    } catch (e: SMBRuntimeException) {
-        throw IOException(e)
+    } catch (e: SMBApiException) {
+        if (e.status.name in SESSION_GONE) throw IOException(e)
+        throw StreamRefused(refusalOf(e, path))
+    } catch (expected: RuntimeException) {
+        throw IOException(expected)
+    }
+
+/** What the server refusing a file's read or write at [path] with [e] means. */
+private fun refusalOf(e: SMBApiException, path: String): FileSystemException =
+    when (e.status.name) {
+        "STATUS_DISK_FULL" -> FileSystemException.NoSpace(path)
+        "STATUS_ACCESS_DENIED" -> FileSystemException.AccessDenied(path)
+        else -> FileSystemException.Unreadable(path, e)
     }
