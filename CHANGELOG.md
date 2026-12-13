@@ -7,6 +7,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 - Typing in a server's details no longer pushes the form up under the status bar: the form makes
   room for the keyboard instead.
+- When an SFTP server's connection breaks just as tansu sends something, as when the phone moves
+  from Wi-Fi to mobile data, tansu connects again, where it could close.
+- A file an SFTP server can't read or write fails on its own and the job goes on, rather than
+  pausing the job as if the server were lost.
+- A damaged private key file says it can't be read, where tansu could close.
 
 ## 0.5.0 - 2026-11-13
 

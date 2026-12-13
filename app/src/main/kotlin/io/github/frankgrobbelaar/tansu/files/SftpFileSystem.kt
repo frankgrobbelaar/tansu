@@ -4,8 +4,6 @@ import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
 import java.io.Closeable
-import java.io.FilterInputStream
-import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -13,6 +11,8 @@ import java.security.MessageDigest
 import java.security.PublicKey
 import java.util.Base64
 import java.util.EnumSet
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.SocketFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,9 +20,9 @@ import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.KeyType
-import net.schmizz.sshj.common.SSHRuntimeException
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
+import net.schmizz.sshj.sftp.RemoteFile
 import net.schmizz.sshj.sftp.RemoteResourceInfo
 import net.schmizz.sshj.sftp.RenameFlags
 import net.schmizz.sshj.sftp.Response
@@ -37,20 +37,30 @@ import net.schmizz.sshj.userauth.password.PasswordUtils
  * An SFTP server through sshj, with one SSH connection kept open and reused. The server's key must
  * match the one pinned when it was added; a server never seen before is refused until its key is
  * trusted.
+ *
+ * @param sockets makes the connections' sockets: the system's, or a test's that breaks them.
  */
 class SftpFileSystem(
     private val server: Server,
     private val secrets: Secrets,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val sockets: SocketFactory = SocketFactory.getDefault(),
 ) : FileSystem, Closeable {
 
     /** An SSH connection, signed in, with its SFTP channel open. */
-    private class Session(val ssh: SSHClient, val sftp: SFTPClient)
+    private class Session(val ssh: SSHClient, val sftp: SFTPClient) {
+        /**
+         * Whether a file's stream on it lost the connection. sshj can't say: a request that broke
+         * as it was sent leaves the channel half-written, while sshj says it's connected until it
+         * reads the connection's end.
+         */
+        val lost = AtomicBoolean()
+    }
 
     private val sessions =
         Reconnecting(
             open = { connect(secretOf(secrets, server)) },
-            alive = { it.ssh.isConnected && it.ssh.isAuthenticated },
+            alive = { !it.lost.get() && it.ssh.isConnected && it.ssh.isAuthenticated },
             end = ::hangUp,
         )
 
@@ -74,25 +84,15 @@ class SftpFileSystem(
         }
 
     override suspend fun read(path: String, offset: Long): InputStream = openedFor { opened ->
-        onServer(path) { sftp ->
-            val file = sftp.open(path, EnumSet.of(OpenMode.READ))
-            val stream = file.ReadAheadRemoteFileInputStream(READ_AHEAD, offset)
-            opened(
-                object : FilterInputStream(stream) {
-                    override fun close() {
-                        try {
-                            super.close()
-                        } finally {
-                            file.close()
-                        }
-                    }
-                }
-            )
+        inSession(path) { session ->
+            val file = session.sftp.open(path, EnumSet.of(OpenMode.READ))
+            opened(SftpInput(file, offset, path, session.lost))
         }
     }
 
     override suspend fun write(path: String, replace: Boolean): OutputStream = openedFor { opened ->
-        onServer(path) { sftp ->
+        inSession(path) { session ->
+            val sftp = session.sftp
             val mode =
                 if (replace) EnumSet.of(OpenMode.WRITE, OpenMode.CREAT, OpenMode.TRUNC)
                 else EnumSet.of(OpenMode.WRITE, OpenMode.CREAT, OpenMode.EXCL)
@@ -106,14 +106,14 @@ class SftpFileSystem(
                     }
                     throw e
                 }
-            opened(SftpOutput(file.RemoteFileOutputStream(0, UNCONFIRMED_WRITES), file, path))
+            opened(SftpOutput(file, 0, path, session.lost))
         }
     }
 
     override suspend fun writeAt(path: String, offset: Long): OutputStream = openedFor { opened ->
-        onServer(path) { sftp ->
-            val file = sftp.open(path, EnumSet.of(OpenMode.WRITE))
-            opened(SftpOutput(file.RemoteFileOutputStream(offset, UNCONFIRMED_WRITES), file, path))
+        inSession(path) { session ->
+            val file = session.sftp.open(path, EnumSet.of(OpenMode.WRITE))
+            opened(SftpOutput(file, offset, path, session.lost))
         }
     }
 
@@ -169,15 +169,20 @@ class SftpFileSystem(
         path: String,
         retry: Boolean = true,
         block: (SFTPClient) -> T,
-    ): T =
-        withContext(io) {
-            sessions.use(retry) { session -> mapErrors(path) { block(session.sftp) } }
-        }
+    ): T = inSession(path, retry) { block(it.sftp) }
+
+    /** Runs [block] as [onServer] does, with the session, for a stream that marks it lost. */
+    private suspend fun <T> inSession(
+        path: String,
+        retry: Boolean = true,
+        block: (Session) -> T,
+    ): T = withContext(io) { sessions.use(retry) { session -> mapErrors(path) { block(session) } } }
 
     private fun connect(secret: Secret): Session {
         val verifier = PinnedKey(server.hostKey)
         val client =
             SSHClient(DefaultConfig()).apply {
+                socketFactory = sockets
                 connectTimeout = CONNECT_TIMEOUT_MILLIS
                 timeout = ANSWER_TIMEOUT_MILLIS
                 // The key exchange and each request wait this long too.
@@ -230,12 +235,8 @@ class SftpFileSystem(
                 ?.let {
                     PasswordUtils.createOneOff(it.toCharArray())
                 }
-        return try {
+        return readingKey {
             client.loadKeys(secret.privateKey, null, passphrase).also { it.private }
-        } catch (e: IOException) {
-            throw FileSystemException.BadKey(e)
-        } catch (e: SSHRuntimeException) {
-            throw FileSystemException.BadKey(e)
         }
     }
 
@@ -253,18 +254,15 @@ class SftpFileSystem(
                 Response.StatusCode.FILE_ALREADY_EXISTS -> FileSystemException.Exists(path)
                 Response.StatusCode.NO_SPACE_ON_FILESYSTEM,
                 Response.StatusCode.QUOTA_EXCEEDED -> FileSystemException.NoSpace(path)
-                // sshj's word for a request that timed out or a channel that closed.
-                Response.StatusCode.UNKNOWN,
-                Response.StatusCode.NO_CONNECTION,
-                Response.StatusCode.CONNECITON_LOST ->
-                    FileSystemException.Unreachable(server.host, e)
+                in CONNECTION_GONE -> FileSystemException.Unreachable(server.host, e)
                 else -> FileSystemException.Unreadable(path, e)
             }
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
-        } catch (e: SSHRuntimeException) {
-            // sshj's own failures that aren't the server answering no: a broken connection.
-            throw FileSystemException.Unreachable(server.host, e)
+        } catch (expected: RuntimeException) {
+            // sshj's own failures, not the server answering no: a broken connection, as when a
+            // request trips over one that broke as it was sent, which sshj leaves half-written.
+            throw FileSystemException.Unreachable(server.host, expected)
         }
 
     /** An entry for [info]. A link shows as what it points to, so that's looked up. */
@@ -284,72 +282,156 @@ class SftpFileSystem(
 
     private companion object {
         const val MILLIS_PER_SECOND = 1000L
+    }
+}
+
+/** sshj's words for a request that timed out, or a channel that closed. */
+private val CONNECTION_GONE =
+    setOf(
+        Response.StatusCode.UNKNOWN,
+        Response.StatusCode.NO_CONNECTION,
+        Response.StatusCode.CONNECITON_LOST,
+    )
+
+/**
+ * A file on the server being read, from [start] on, on the connection it was opened on. It fails as
+ * [sftpIo] says.
+ */
+private class SftpInput(
+    private val file: RemoteFile,
+    start: Long,
+    private val path: String,
+    private val lost: AtomicBoolean,
+) : InputStream() {
+    private val ahead = file.ReadAheadRemoteFileInputStream(READ_AHEAD, start)
+
+    override fun read(): Int = io { ahead.read() }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = io {
+        ahead.read(buffer, offset, length)
+    }
+
+    override fun available(): Int = io { ahead.available() }
+
+    override fun close() {
+        try {
+            io { ahead.close() }
+        } finally {
+            io { file.close() }
+        }
+    }
+
+    private inline fun <T> io(block: () -> T): T = sftpIo(path, lost, block)
+
+    private companion object {
         /** Requests kept in flight, so a transfer isn't one round trip per chunk. */
         const val READ_AHEAD = 16
+    }
+}
+
+/**
+ * A file on the server being written, from [start] on, on the connection it was opened on. sshj
+ * sends each write as one SFTP message and OpenSSH refuses any over 256 KiB, so writes go in small
+ * pieces. It fails as [sftpIo] says.
+ */
+private class SftpOutput(
+    private val file: RemoteFile,
+    start: Long,
+    private val path: String,
+    private val lost: AtomicBoolean,
+) : OutputStream() {
+    private val stream = file.RemoteFileOutputStream(start, UNCONFIRMED_WRITES)
+    private var closed = false
+
+    override fun write(byte: Int) = write(byteArrayOf(byte.toByte()), 0, 1)
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        var at = offset
+        while (at < offset + length) {
+            val piece = minOf(MAX_WRITE, offset + length - at)
+            io { stream.write(buffer, at, piece) }
+            at += piece
+        }
+    }
+
+    override fun flush() = io { stream.flush() }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        try {
+            // Waits for the server to take every write still on its way.
+            io { stream.close() }
+        } finally {
+            io { file.close() }
+        }
+    }
+
+    private inline fun <T> io(block: () -> T): T = sftpIo(path, lost, block)
+
+    private companion object {
+        /** What sshj's own uploads send at a time. */
+        const val MAX_WRITE = 32 * 1024
         const val UNCONFIRMED_WRITES = 16
     }
 }
 
 /**
- * A file on the server being written. sshj sends each write as one SFTP message and OpenSSH refuses
- * any over 256 KiB, so writes go in small pieces. A full disk or a refusal is said as one, so it
- * isn't waited out like a dropped connection.
+ * Runs sshj [block] on the file at [path], turning its failures into the ones streams promise. The
+ * server refusing, as with a full disk, is a [StreamRefused], so it isn't waited out like a dropped
+ * connection. Any other failure of sshj's is the connection's, to try again on a new one: it's
+ * marked [lost], so it isn't used again. sshj tripping over its own state is an I/O failure too.
  */
-private class SftpOutput(
-    private val stream: OutputStream,
-    private val file: Closeable,
-    private val path: String,
-) : FilterOutputStream(stream) {
-    override fun write(buffer: ByteArray, offset: Int, length: Int) {
-        var at = offset
-        while (at < offset + length) {
-            val piece = minOf(MAX_WRITE, offset + length - at)
-            refusals { stream.write(buffer, at, piece) }
-            at += piece
-        }
+internal inline fun <T> sftpIo(path: String, lost: AtomicBoolean, block: () -> T): T =
+    try {
+        block()
+    } catch (e: SFTPException) {
+        if (e.statusCode !in CONNECTION_GONE) throw StreamRefused(refusalOf(e, path))
+        lost.set(true)
+        throw e
+    } catch (e: IOException) {
+        // A channel closed, or a broken transport, as when a request broke as it was sent.
+        lost.set(true)
+        throw e
+    } catch (expected: RuntimeException) {
+        // As when a read loses track of what it asked for, or a request trips over one that broke
+        // as it was sent: the connection is marked lost already, if it was.
+        throw IOException(expected)
     }
 
-    override fun flush() = refusals { stream.flush() }
-
-    override fun close() {
-        try {
-            refusals { super.close() }
-        } finally {
-            file.close()
-        }
+/** What the server refusing a file's read or write at [path] with [e] means. */
+private fun refusalOf(e: SFTPException, path: String): FileSystemException =
+    when (e.statusCode) {
+        Response.StatusCode.NO_SPACE_ON_FILESYSTEM,
+        Response.StatusCode.QUOTA_EXCEEDED -> FileSystemException.NoSpace(path)
+        Response.StatusCode.PERMISSION_DENIED -> FileSystemException.AccessDenied(path)
+        // OpenSSH's word for anything else: a full disk, a quota, a file too big or a read-only
+        // one, or a disk that can't be read.
+        else -> FileSystemException.Unreadable(path, e)
     }
 
-    private inline fun refusals(block: () -> Unit) {
-        try {
-            block()
-        } catch (e: SFTPException) {
-            throw when (e.statusCode) {
-                Response.StatusCode.NO_SPACE_ON_FILESYSTEM,
-                Response.StatusCode.QUOTA_EXCEEDED ->
-                    StreamRefused(FileSystemException.NoSpace(path))
-                Response.StatusCode.PERMISSION_DENIED ->
-                    StreamRefused(FileSystemException.AccessDenied(path))
-                // OpenSSH's word for a full disk, a quota, a file too big or a read-only one.
-                Response.StatusCode.FAILURE ->
-                    StreamRefused(FileSystemException.Unreadable(path, e))
-                else -> e
-            }
-        }
+/** What [read] gives of a private key file, any way it fails meaning the key can't be read. */
+private inline fun <T> readingKey(read: () -> T): T =
+    try {
+        read()
+    } catch (e: IOException) {
+        throw FileSystemException.BadKey(e)
+    } catch (expected: RuntimeException) {
+        // sshj's readers trip over a damaged file in all sorts of ways, from a number that isn't
+        // one to a cipher they don't know: whichever, the key can't be read.
+        throw FileSystemException.BadKey(expected)
     }
 
-    private companion object {
-        /** What sshj's own uploads send at a time. */
-        const val MAX_WRITE = 32 * 1024
-    }
-}
-
-/** Ends what's left of a connection; one that's already gone is ended enough. */
+/**
+ * Ends what's left of a connection; one that's already gone is ended enough, however sshj trips
+ * over what it left behind.
+ */
 private inline fun quietly(block: () -> Unit) {
     try {
         block()
     } catch (_: IOException) {
         // Gone already.
-    } catch (_: SSHRuntimeException) {
+    } catch (_: RuntimeException) {
         // Gone already.
     }
 }

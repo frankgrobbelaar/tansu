@@ -48,6 +48,16 @@ it's made again. A dead connection is hung up at once, without waiting on the se
 and the server form say what to check for each. Browse says it's waiting for the server once a
 listing has taken 3 seconds.
 
+sshj (0.41.2) has a race: a request that breaks as it's sent leaves the connection half-written,
+while sshj says it's still connected until it reads the connection's end, and the next request
+trips over what was left with a runtime exception, not an I/O one. So any runtime failure of
+sshj's counts as a dropped connection, and so does an SFTP stream's failure, which marks its
+connection lost, so the next call connects anew rather than tripping. A key file sshj trips over
+reading, in whatever way, is one tansu can't open. Streams fail only with I/O exceptions, as
+streams do: the server refusing a read or write (a full disk, no access, or a disk it can't read)
+is a refusal, which fails that file at once; anything else is the connection, which jobs wait
+out.
+
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server
 turns down for the end of the file, so tansu reads with its own. SFTP reads keep 16 requests in

@@ -3,23 +3,42 @@ package io.github.frankgrobbelaar.tansu.files
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketException
 import java.nio.file.FileAlreadyExistsException
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import net.schmizz.sshj.common.Buffer
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyEncryptionContext
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.common.keyprovider.KeyPairProvider
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
+import org.apache.sshd.server.session.ServerSession
 import org.apache.sshd.sftp.SftpModuleProperties
 import org.apache.sshd.sftp.common.SftpConstants
+import org.apache.sshd.sftp.server.FileHandle
 import org.apache.sshd.sftp.server.SftpErrorStatusDataHandler
+import org.apache.sshd.sftp.server.SftpEventListener
 import org.apache.sshd.sftp.server.SftpSubsystemEnvironment
 import org.apache.sshd.sftp.server.SftpSubsystemFactory
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -35,6 +54,15 @@ class SftpFileSystemTest {
     private val hostKeys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.genKeyPair()
     private val hostKey = hostKeyOf(hostKeys.public)
     private lateinit var sshd: SshServer
+
+    /** How many bytes the server has read out of its files, to send. */
+    private val served = AtomicLong()
+
+    /** How many bytes it serves before it drops the connection, once, if it's to. */
+    private val dropsAt = AtomicLong(NEVER)
+
+    /** How it drops the connection: it hangs up, unless a test breaks it some other way. */
+    @Volatile private var drops: (ServerSession) -> Unit = { it.close(true) }
 
     private class OneSecret(val secret: Secret) : Secrets {
         override suspend fun read(serverId: String) = secret
@@ -64,6 +92,7 @@ class SftpFileSystemTest {
                         SftpSubsystemFactory.Builder()
                             .withSftpErrorStatusDataHandler(LikeOpenSsh)
                             .build()
+                            .apply { addSftpEventListener(Serving(served, dropsAt) { drops(it) }) }
                     )
                 // OpenSSH refuses an SFTP message over 256 KiB; MINA takes bigger unless told.
                 SftpModuleProperties.MAX_WRITEDATA_PACKET_LENGTH.set(this, OPENSSH_MAX_WRITE)
@@ -81,6 +110,7 @@ class SftpFileSystemTest {
         pinned: String = hostKey.fingerprint,
         secret: Secret = Secret(password = "elm"),
         signIn: Server.SignIn = Server.SignIn.Password,
+        sockets: SocketFactory = SocketFactory.getDefault(),
     ) =
         SftpFileSystem(
             Server(
@@ -94,6 +124,7 @@ class SftpFileSystemTest {
                 hostKey = pinned,
             ),
             OneSecret(secret),
+            sockets = sockets,
         )
 
     /** Lists [path], expecting [T] to be thrown. */
@@ -154,6 +185,38 @@ class SftpFileSystemTest {
         val garbled = CLIENT_KEY.replace("b3BlbnNzaC1rZXktdjEA", "AAAA")
         sftp(secret = Secret(privateKey = garbled), signIn = Server.SignIn.Key).use { files ->
             refusal<FileSystemException.BadKey>(files)
+        }
+    }
+
+    @Test
+    fun `a key file damaged in any way can't be read`() {
+        val passphrase = UUID.randomUUID().toString()
+        val locked = privateKeyText(KeyPairGenerator.getInstance("EC").genKeyPair(), passphrase)
+        val damaged =
+            listOf(
+                // A PuTTY key whose version isn't a number.
+                """
+                PuTTY-User-Key-File-x: ecdsa-sha2-nistp256
+                Encryption: none
+                Comment: test
+                """
+                    .trimIndent(),
+                // A PuTTY key cut short after its first lines.
+                """
+                PuTTY-User-Key-File-2: ecdsa-sha2-nistp256
+                Encryption: none
+                Comment: test
+                """
+                    .trimIndent(),
+                // OpenSSH keys locked in ways sshj doesn't know.
+                rewritten(locked, from = "bcrypt", to = "scrypt"),
+                rewritten(locked, from = "aes256-ctr", to = "aes256-xyz"),
+            )
+        for (key in damaged) {
+            val secret = Secret(privateKey = key, passphrase = passphrase)
+            sftp(secret = secret, signIn = Server.SignIn.Key).use { files ->
+                refusal<FileSystemException.BadKey>(files)
+            }
         }
     }
 
@@ -223,11 +286,162 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a file whose connection drops as it's read reads on where it broke, on a new one`() {
+        val bytes = Random(7).nextBytes(WHOLE)
+        File(folder.root, "photos/film.mp4").writeBytes(bytes)
+        dropsAt.set(MEGABYTE.toLong())
+        sftp().use { files ->
+            assertArrayEquals(bytes, readOn(files, "/photos/film.mp4"))
+            assertEquals(NEVER, dropsAt.get())
+        }
+    }
+
+    @Test
+    fun `a file whose connection breaks before sshj sees it end reads on, on a new one`() {
+        val bytes = Random(8).nextBytes(WHOLE)
+        File(folder.root, "photos/film.mp4").writeBytes(bytes)
+        // What tansu sends fails, while what the server sent still comes in: sshj says it's
+        // connected until it reads the connection's end.
+        val sockets = BreakingSockets()
+        drops = { sockets.breakAll() }
+        dropsAt.set(MEGABYTE.toLong())
+        sftp(sockets = sockets).use { files ->
+            assertArrayEquals(bytes, readOn(files, "/photos/film.mp4"))
+            assertEquals(NEVER, dropsAt.get())
+        }
+    }
+
+    @Test
+    fun `a connection a stream lost fails every stream on it, and is made anew for what's next`() {
+        val sockets = BreakingSockets()
+        sftp(sockets = sockets).use { files ->
+            val (notes, copy) =
+                runBlocking { files.read("/notes.txt") to files.write("/photos/copy.txt") }
+            sockets.breakAll()
+
+            assertThrows(IOException::class.java) { notes.read() }
+            // A write that trips over what the lost read left half-written.
+            assertThrows(IOException::class.java) { copy.use { it.write(ByteArray(10)) } }
+            assertEquals(
+                setOf("notes.txt", "photos"),
+                runBlocking { files.list("/") }.map { it.name }.toSet(),
+            )
+        }
+    }
+
+    @Test
     fun `fingerprints read the way ssh-keygen prints them`() {
         val blob = Base64.getDecoder().decode(CLIENT_PUBLIC_KEY)
         val key = Buffer.PlainBuffer(blob).readPublicKey()
 
         assertEquals(HostKey("ED25519", CLIENT_FINGERPRINT), hostKeyOf(key))
+    }
+
+    /**
+     * All of [path], read 256 KiB at a time as jobs read it. When the connection breaks, it's read
+     * on from where it got to, once, as a job does.
+     */
+    private fun readOn(files: SftpFileSystem, path: String): ByteArray {
+        val read = ByteArrayOutputStream()
+        var broke = false
+        while (true) {
+            try {
+                runBlocking { files.read(path, read.size().toLong()) }
+                    .use { it.copyTo(read, CHUNK) }
+                return read.toByteArray()
+            } catch (e: IOException) {
+                if (broke) throw e
+                broke = true
+            }
+        }
+    }
+
+    /**
+     * Counts the bytes the server reads out of its files into [served], to send, and drops the
+     * connection, as [drop] does, once they reach [dropsAt].
+     */
+    private class Serving(
+        private val served: AtomicLong,
+        private val dropsAt: AtomicLong,
+        private val drop: (ServerSession) -> Unit,
+    ) : SftpEventListener {
+        override fun read(
+            session: ServerSession,
+            remoteHandle: String,
+            localHandle: FileHandle,
+            offset: Long,
+            data: ByteArray,
+            dataOffset: Int,
+            dataLen: Int,
+            readLen: Int,
+            thrown: Throwable?,
+        ) {
+            // Less than none at the file's end.
+            if (readLen > 0) served.addAndGet(readLen.toLong())
+            val at = dropsAt.get()
+            if (at != NEVER && served.get() >= at && dropsAt.compareAndSet(at, NEVER)) {
+                drop(session)
+            }
+        }
+    }
+
+    /**
+     * Makes sockets as the system does, whose writes [breakAll] makes fail, as a connection's do
+     * once the server's gone, while what was on its way still comes in.
+     */
+    private class BreakingSockets : SocketFactory() {
+        private val made = CopyOnWriteArrayList<BreakingSocket>()
+
+        /** Breaks the sockets made so far; the next ones are whole. */
+        fun breakAll() = made.forEach { it.broken = true }
+
+        override fun createSocket(): Socket = BreakingSocket().also { made += it }
+
+        // sshj makes its sockets unconnected, and connects them itself.
+        override fun createSocket(host: String?, port: Int): Socket = unconnectedOnly()
+
+        override fun createSocket(host: InetAddress?, port: Int): Socket = unconnectedOnly()
+
+        override fun createSocket(
+            host: String?,
+            port: Int,
+            localHost: InetAddress?,
+            localPort: Int,
+        ): Socket = unconnectedOnly()
+
+        override fun createSocket(
+            address: InetAddress?,
+            port: Int,
+            localAddress: InetAddress?,
+            localPort: Int,
+        ): Socket = unconnectedOnly()
+
+        private fun unconnectedOnly(): Nothing =
+            throw UnsupportedOperationException("Only unconnected sockets are made")
+    }
+
+    /** A socket whose writes fail once it's [broken]. */
+    private class BreakingSocket : Socket() {
+        @Volatile var broken = false
+
+        override fun getOutputStream(): OutputStream {
+            val sending = super.getOutputStream()
+            return object : FilterOutputStream(sending) {
+                override fun write(b: Int) {
+                    checkWhole()
+                    out.write(b)
+                }
+
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    checkWhole()
+                    out.write(b, off, len)
+                }
+            }
+        }
+
+        private fun checkWhole() {
+            if (broken) throw SocketException("Broken pipe")
+        }
     }
 
     /**
@@ -255,6 +469,14 @@ class SftpFileSystemTest {
 
     private companion object {
         private const val HALF = 400_000
+        const val NEVER = -1L
+        const val MEGABYTE = 1024 * 1024
+
+        /** What jobs read at a time. */
+        const val CHUNK = 256 * 1024
+
+        /** Three megabytes and a little, so the last piece the server sends is a short one. */
+        const val WHOLE = 3 * MEGABYTE + 1000
 
         /** The most data OpenSSH's sftp-server takes in one write, near enough. */
         const val OPENSSH_MAX_WRITE = 256 * 1024 - 1024
@@ -275,5 +497,34 @@ class SftpFileSystemTest {
             "AAAAC3NzaC1lZDI1NTE5AAAAIOTi9WCazWq9xGNX/KtRlE3MZU6JRVcI24AVFz7/Rz+M"
         // What `ssh-keygen -lf` prints for that key.
         const val CLIENT_FINGERPRINT = "SHA256:3+YdfCd7VxYj6vTHGfSg8y/dauFOlslggxoxhQQNZgw"
+
+        const val KEY_LINE = 70
+
+        /** [keys] as an OpenSSH private key file says them, locked with [passphrase]. */
+        fun privateKeyText(keys: KeyPair, passphrase: String): String {
+            val lock =
+                OpenSSHKeyEncryptionContext().apply {
+                    password = passphrase
+                    cipherName = "AES"
+                    cipherMode = "CTR"
+                    cipherType = "256"
+                }
+            val out = ByteArrayOutputStream()
+            OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(keys, "test", lock, out)
+            return out.toString(Charsets.US_ASCII.name())
+        }
+
+        /** [key], an OpenSSH private key file, with [from] in it changed to [to], as long. */
+        fun rewritten(key: String, from: String, to: String): String {
+            val lines = key.lines().filter { it.isNotBlank() }
+            val body = Base64.getMimeDecoder().decode(lines.drop(1).dropLast(1).joinToString(""))
+            val text = String(body, Charsets.ISO_8859_1)
+            check(from in text && from.length == to.length)
+            val changed = text.replace(from, to).toByteArray(Charsets.ISO_8859_1)
+            return (listOf("-----BEGIN OPENSSH PRIVATE KEY-----") +
+                    Base64.getEncoder().encodeToString(changed).chunked(KEY_LINE) +
+                    "-----END OPENSSH PRIVATE KEY-----")
+                .joinToString("\n", postfix = "\n")
+        }
     }
 }
