@@ -81,6 +81,13 @@ big pieces from the first, as a copy's is, keeps 64 in flight (2 MiB, as OpenSSH
 does, and as much as sshj lets the server send at once); one read a little at a time, as a
 photo's start is for the thumbnail in it, keeps 16, so little is asked for that's never read.
 
+A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
+share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
+the server won't let tansu look, shows as the link itself, rather than failing the folder it's
+in. Samba shows a link to a folder as the folder itself, which tansu can't tell from any other,
+but with the folder's own file id (`Entry.id`), so a walk knows a link back up to a folder it's
+in.
+
 An SMB share that isn't there comes with the shares the server does have: Browse offers them in
 place of the missing one, and saves the one tapped as the drawer's share, opening it at its top,
 since a folder in the old share may not be in the new one; the server form puts it in the Share
@@ -166,8 +173,11 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   at least 30 seconds from when it stopped, or from when bytes last went through, so a link that
   drops now and then keeps going, then the job pauses and says which server it lost. Cancelling, even a paused job,
   deletes the file half written; finished files stay.
-- Links on SFTP are never gone through to delete or move what they point to. A picked link is
-  followed for what's in it, and a move removes only the link; links inside a folder are left.
+- Links are never gone through to delete or move what they point to. A picked link is followed
+  for what's in it, and a move removes only the link; links inside a folder are left. A walk keeps
+  the ids of the folders it's in, so a folder inside one with the same id, a Samba link back up,
+  is left as a link is, and deleted on its own, rather than walked round for ever. A Samba link
+  to a folder elsewhere looks like any other folder, so it's gone through like one.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

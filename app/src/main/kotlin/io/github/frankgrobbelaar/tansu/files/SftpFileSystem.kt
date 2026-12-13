@@ -22,6 +22,7 @@ import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.common.KeyType
+import net.schmizz.sshj.sftp.FileAttributes
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
 import net.schmizz.sshj.sftp.RemoteFile
@@ -275,24 +276,45 @@ class SftpFileSystem(
         }
 
     /** An entry for [info]. A link shows as what it points to, so that's looked up. */
-    private fun entryOf(info: RemoteResourceInfo, sftp: SFTPClient): Entry {
-        val isLink = info.attributes.type == FileMode.Type.SYMLINK
-        val attributes = (if (isLink) sftp.statExistence(info.path) else null) ?: info.attributes
-        val isFolder = attributes.type == FileMode.Type.DIRECTORY
-        return Entry(
-            name = info.name,
-            path = info.path,
-            isFolder = isFolder,
-            size = if (isFolder) 0 else attributes.size,
-            modified = attributes.mtime * MILLIS_PER_SECOND,
-            isLink = isLink,
-        )
-    }
-
-    private companion object {
-        const val MILLIS_PER_SECOND = 1000L
-    }
+    private fun entryOf(info: RemoteResourceInfo, sftp: SFTPClient): Entry =
+        sftpEntryOf(info.name, info.path, info.attributes, sftp::statExistence)
 }
+
+private const val MILLIS_PER_SECOND = 1000L
+
+/**
+ * The entry for the file listed as [name] at [path] with [listed] attributes. A link shows as what
+ * it points to, as [stat] says; one that points nowhere, or somewhere the server won't let tansu
+ * look, shows as the link itself, rather than failing the folder it's in.
+ */
+internal fun sftpEntryOf(
+    name: String,
+    path: String,
+    listed: FileAttributes,
+    stat: (String) -> FileAttributes?,
+): Entry {
+    val isLink = listed.type == FileMode.Type.SYMLINK
+    val attributes = (if (isLink) targetOf(path, stat) else null) ?: listed
+    val isFolder = attributes.type == FileMode.Type.DIRECTORY
+    return Entry(
+        name = name,
+        path = path,
+        isFolder = isFolder,
+        size = if (isFolder) 0 else attributes.size,
+        modified = attributes.mtime * MILLIS_PER_SECOND,
+        isLink = isLink,
+    )
+}
+
+/** What the link at [path] points to, as [stat] says: null if nothing, or the server won't say. */
+private fun targetOf(path: String, stat: (String) -> FileAttributes?): FileAttributes? =
+    try {
+        stat(path)
+    } catch (e: SFTPException) {
+        // The connection gone fails the listing, as it would any request.
+        if (e.statusCode in CONNECTION_GONE) throw e
+        null
+    }
 
 /** sshj's words for a request that timed out, or a channel that closed. */
 private val CONNECTION_GONE =

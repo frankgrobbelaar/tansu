@@ -24,6 +24,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - An SFTP server that adds a newer kind of key beside the one trusted, as an upgrade can, is no
   longer said to have changed its key: tansu asks for the kind of key it trusts first. This holds
   for keys trusted from this version on.
+- A folder on an SFTP server holding a link the server won't let tansu follow opens, showing the
+  link, where tansu said it wasn't allowed in.
+- Copying or deleting a folder on a Samba share with a link back up inside it, which Samba shows
+  as an ordinary folder, no longer goes round and round: the link is left where it is, or deleted
+  on its own.
 - Files copied or opened from an SFTP server come down once: tansu asked for up to 4 MB more of
   each than it needed, so a folder of photos sent nearly twice the data.
 

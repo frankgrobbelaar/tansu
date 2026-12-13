@@ -8,7 +8,9 @@ import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.session.SMB2GuestSigningRequiredException
 import io.github.frankgrobbelaar.tansu.servers.Server
 import java.io.IOException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +51,12 @@ class SmbFailuresTest {
         assertTrue(nas.letInAsGuest(guest = false, anonymous = true))
         assertFalse(nas.letInAsGuest(guest = false, anonymous = false))
         assertFalse(asGuest.letInAsGuest(guest = true, anonymous = false))
+    }
+
+    @Test
+    fun `a folder is known by its file id, unless the server gives none`() {
+        assertEquals("281474976710677", smbFolderIdOf(281_474_976_710_677L))
+        assertNull(smbFolderIdOf(0))
     }
 
     @Test

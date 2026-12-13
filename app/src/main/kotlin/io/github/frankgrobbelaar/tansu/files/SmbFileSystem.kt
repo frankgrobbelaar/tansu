@@ -313,6 +313,8 @@ class SmbFileSystem(
             size = if (isFolder) 0 else info.endOfFile,
             modified = info.lastWriteTime.toEpochMillis(),
             isLink = isLink(info),
+            // Samba shows a link to a folder as the folder, with the folder's own id.
+            id = if (isFolder) smbFolderIdOf(info.fileId) else null,
         )
     }
 
@@ -465,6 +467,9 @@ internal inline fun <T> smbIo(path: String, block: () -> T): T =
     } catch (expected: RuntimeException) {
         throw IOException(expected)
     }
+
+/** A folder's id from its SMB file id, unless the server gives none, as Samba can for a Mac. */
+internal fun smbFolderIdOf(fileId: Long): String? = fileId.takeIf { it != 0L }?.toString()
 
 /**
  * What smbj's own failure [e], not the server answering no, means for [server]. A server that signs

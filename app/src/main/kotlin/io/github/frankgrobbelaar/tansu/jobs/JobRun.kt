@@ -348,7 +348,8 @@ internal class JobRun(
     /**
      * [folder] and everything in it, as steps that recreate it at [path], merging into what's there
      * if [replace]. Links inside it point somewhere else entirely, maybe back up the tree, so
-     * they're left where they are. Files reached through a link are [keep]t on a move.
+     * they're left where they are, and so is a folder that's one of those it's in, [above] by their
+     * ids. Files reached through a link are [keep]t on a move.
      */
     private suspend fun walk(
         folder: Entry,
@@ -356,9 +357,11 @@ internal class JobRun(
         replace: Boolean,
         keep: Boolean,
         walked: MutableList<Entry>,
+        above: Set<String> = emptySet(),
     ): List<Step> {
         val children = childrenOf(folder) ?: return emptyList()
         if (!keep) walked += folder
+        val within = above + listOfNotNull(folder.id)
         val steps = mutableListOf<Step>(MakeFolder(folder, path))
         // Two names that differ only in case are one name on the phone and SMB: a second folder
         // goes beside the first rather than into it. A second file is kept beside when named.
@@ -378,8 +381,8 @@ internal class JobRun(
             // Only what keeps its own name merges into or replaces what's there.
             val replaces = replace && childPath == own
             when {
-                child.isLink -> fail(child, Failure.Reason.Link)
-                child.isFolder -> steps += walk(child, childPath, replaces, keep, walked)
+                child.isLink || child.leadsBackUp(within) -> fail(child, Failure.Reason.Link)
+                child.isFolder -> steps += walk(child, childPath, replaces, keep, walked, within)
                 else -> steps += CopyFile(child, childPath, replaces, keep)
             }
         }
@@ -895,12 +898,14 @@ internal fun freeName(name: String, isFolder: Boolean, taken: Set<String>): Stri
 
 /**
  * Everything in [folder], files before the folders that hold them, by [list]. Links aren't gone
- * into. A folder gone already counts, with all it held; one that can't be listed is [unlisted].
+ * into, nor is a folder that's one of those it's in, [above] by their ids: each goes on its own. A
+ * folder gone already counts, with all it held; one that can't be listed is [unlisted].
  */
 private suspend fun inside(
     folder: Entry,
     list: suspend (String) -> List<Entry>,
     unlisted: (Entry, FileSystemException) -> Unit,
+    above: Set<String> = emptySet(),
 ): List<Entry> {
     val children =
         try {
@@ -911,12 +916,20 @@ private suspend fun inside(
             unlisted(folder, e)
             return emptyList()
         }
+    val within = above + listOfNotNull(folder.id)
     val all = mutableListOf<Entry>()
     for (child in children) {
-        all += if (child.isFolder && !child.isLink) inside(child, list, unlisted) else listOf(child)
+        val goesIn = child.isFolder && !child.isLink && !child.leadsBackUp(within)
+        all += if (goesIn) inside(child, list, unlisted, within) else listOf(child)
     }
     return all + folder
 }
+
+/**
+ * Whether this is a folder one of those it's in, by their [ids], is: a link back up, as Samba shows
+ * a link to a folder, as the folder itself. Gone into, it would be walked round for ever.
+ */
+private fun Entry.leadsBackUp(ids: Set<String>): Boolean = id != null && id in ids
 
 /** A free place in [path] for a folder whose name another beside it has but for case. */
 private fun apart(name: String, path: String, names: MutableSet<String>): String {

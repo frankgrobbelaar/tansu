@@ -71,6 +71,12 @@ data class Entry(
     val childCount: Int? = null,
     /** A link to somewhere else; [isFolder] and [size] are what it points to. */
     val isLink: Boolean = false,
+    /**
+     * What tells a folder apart however it's reached, when the file system says: an SMB server's
+     * file id. Samba shows a link to a folder as the folder itself, so a folder inside one with the
+     * same id is a link back up to it.
+     */
+    val id: String? = null,
 ) {
     val isHidden: Boolean
         get() = isHiddenName(name)
