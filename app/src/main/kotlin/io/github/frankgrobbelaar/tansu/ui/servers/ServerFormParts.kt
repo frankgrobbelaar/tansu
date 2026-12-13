@@ -191,24 +191,54 @@ private fun failureText(
 ): String {
     val host = state.hostName
     return when (failure) {
-        ServerFormUiState.Failure.Unreachable ->
-            if (localNetworkBlocked) stringResource(R.string.fail_local_network, host)
-            else stringResource(R.string.fail_unreachable, host)
-        ServerFormUiState.Failure.UnknownName -> stringResource(R.string.fail_unknown_name, host)
-        ServerFormUiState.Failure.Refused ->
-            if (localNetworkBlocked) stringResource(R.string.fail_local_network, host)
-            else stringResource(R.string.fail_refused, host, stringResource(serviceOf(state.kind)))
+        ServerFormUiState.Failure.Unreachable,
+        ServerFormUiState.Failure.UnknownName,
+        ServerFormUiState.Failure.Refused -> networkFailureText(failure, state, localNetworkBlocked)
         ServerFormUiState.Failure.LoginRefused -> stringResource(R.string.fail_login, host)
-        ServerFormUiState.Failure.BadKey -> stringResource(R.string.fail_bad_key)
+        ServerFormUiState.Failure.GuestRefused -> stringResource(R.string.fail_guest_refused, host)
+        ServerFormUiState.Failure.BadKey,
+        ServerFormUiState.Failure.NotAKey,
+        ServerFormUiState.Failure.SecurityKey -> keyFailureText(failure)
         is ServerFormUiState.Failure.ShareMissing,
         ServerFormUiState.Failure.ShareUnavailable -> shareFailureText(failure, state)
         ServerFormUiState.Failure.Locked -> stringResource(R.string.fail_locked, host)
         ServerFormUiState.Failure.FolderMissing ->
             stringResource(R.string.fail_folder, state.draft.folder.trim().ifEmpty { "/" }, host)
         ServerFormUiState.Failure.Unreadable -> stringResource(R.string.fail_unreadable, host)
-        ServerFormUiState.Failure.NotAKey -> stringResource(R.string.fail_not_a_key)
+        ServerFormUiState.Failure.Incompatible -> stringResource(R.string.fail_incompatible, host)
+        is ServerFormUiState.Failure.Unexpected ->
+            stringResource(R.string.fail_unexpected, failure.detail)
     }
 }
+
+/** Why the server couldn't be reached: tansu kept off the local network, or as the network said. */
+@Composable
+private fun networkFailureText(
+    failure: ServerFormUiState.Failure,
+    state: ServerFormUiState,
+    localNetworkBlocked: Boolean,
+): String {
+    val host = state.hostName
+    return when {
+        failure == ServerFormUiState.Failure.UnknownName ->
+            stringResource(R.string.fail_unknown_name, host)
+        localNetworkBlocked -> stringResource(R.string.fail_local_network, host)
+        failure == ServerFormUiState.Failure.Refused ->
+            stringResource(R.string.fail_refused, host, stringResource(serviceOf(state.kind)))
+        else -> stringResource(R.string.fail_unreachable, host)
+    }
+}
+
+/** Why the private key won't do: not a key, one that can't be opened, or one on a security key. */
+@Composable
+private fun keyFailureText(failure: ServerFormUiState.Failure): String =
+    stringResource(
+        when (failure) {
+            ServerFormUiState.Failure.NotAKey -> R.string.fail_not_a_key
+            ServerFormUiState.Failure.SecurityKey -> R.string.fail_security_key
+            else -> R.string.fail_bad_key
+        }
+    )
 
 /** Why the share wouldn't open: it isn't there, with or without others to pick, or won't open. */
 @Composable

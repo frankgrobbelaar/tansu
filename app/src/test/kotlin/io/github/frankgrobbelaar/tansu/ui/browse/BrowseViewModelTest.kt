@@ -370,6 +370,29 @@ class BrowseViewModelTest {
     }
 
     @Test
+    fun `a server that turns guests away, or has nothing in common, says so, and gets a dot`() =
+        runTest {
+            drawers.value = listOf(phone, nas)
+            val browse = viewModel()
+            val problems =
+                mapOf(
+                    FileSystemException.GuestRefused("nas") to BrowseUiState.Problem.GuestRefused,
+                    FileSystemException.Incompatible("nas") to BrowseUiState.Problem.Incompatible,
+                )
+            browse.state.test {
+                browse.select("nas")
+                for ((failure, problem) in problems) {
+                    nasFiles.failures["/"] = failure
+                    browse.refresh()
+
+                    val shown = expectMostRecentItem()
+                    assertEquals(problem, shown.problem)
+                    assertTrue(shown.drawers.single { it.id == "nas" }.troubled)
+                }
+            }
+        }
+
+    @Test
     fun `a changed key blocks the server until its new key is trusted`() = runTest {
         drawers.value = listOf(phone, nas)
         val sent = HostKey("ED25519", "SHA256:new")

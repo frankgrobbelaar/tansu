@@ -161,6 +161,12 @@ data class BrowseUiState(
         /** The server turned the login down, or the private key can't be read. */
         data object LoginRefused : Problem
 
+        /** The SMB server doesn't let guests in any more, as it signs every connection. */
+        data object GuestRefused : Problem
+
+        /** Tansu and the SFTP server have no way of connecting in common. */
+        data object Incompatible : Problem
+
         /** The drawer's SMB share isn't on the server; [shares] are the ones it has, if it said. */
         data class ShareMissing(val share: String, val shares: List<String> = emptyList()) : Problem
 
@@ -770,7 +776,10 @@ private fun problemOf(e: FileSystemException): BrowseUiState.Problem =
         is FileSystemException.NoSpace -> BrowseUiState.Problem.Unreadable
         is FileSystemException.Unreachable -> BrowseUiState.Problem.Unreachable(e.host, e.why)
         is FileSystemException.AuthFailed,
-        is FileSystemException.BadKey -> BrowseUiState.Problem.LoginRefused
+        is FileSystemException.BadKey,
+        is FileSystemException.SecurityKeyNeeded -> BrowseUiState.Problem.LoginRefused
+        is FileSystemException.GuestRefused -> BrowseUiState.Problem.GuestRefused
+        is FileSystemException.Incompatible -> BrowseUiState.Problem.Incompatible
         is FileSystemException.ShareMissing -> BrowseUiState.Problem.ShareMissing(e.share)
         is FileSystemException.HostKeyChanged ->
             BrowseUiState.Problem.KeyChanged(e.trusted, e.presented)
@@ -803,6 +812,8 @@ private suspend fun sharesOn(files: FileSystem): List<String> =
 private fun BrowseUiState.Problem?.isServerWide() =
     this is BrowseUiState.Problem.Unreachable ||
         this is BrowseUiState.Problem.LoginRefused ||
+        this is BrowseUiState.Problem.GuestRefused ||
+        this is BrowseUiState.Problem.Incompatible ||
         this is BrowseUiState.Problem.ShareMissing ||
         this is BrowseUiState.Problem.ShareUnavailable ||
         this is BrowseUiState.Problem.KeyChanged

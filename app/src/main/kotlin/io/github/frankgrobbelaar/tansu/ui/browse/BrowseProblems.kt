@@ -114,6 +114,34 @@ private fun ServerProblem(
                 main = Choice(stringResource(R.string.update_login), actions.onEditServer),
                 other = tryAgain,
             )
+        BrowseUiState.Problem.GuestRefused ->
+            Problem(
+                icon = TansuIcons.Key,
+                title = stringResource(R.string.server_guest_title, name),
+                body = stringResource(R.string.server_guest_body),
+                main = Choice(stringResource(R.string.update_login), actions.onEditServer),
+                other = tryAgain,
+            )
+        BrowseUiState.Problem.Incompatible ->
+            Problem(
+                icon = TansuIcons.Alert,
+                title = stringResource(R.string.server_incompatible_title, name),
+                body = stringResource(R.string.server_incompatible_body, name),
+                main = tryAgain,
+                other = editServer,
+            )
+        is BrowseUiState.Problem.ShareMissing,
+        is BrowseUiState.Problem.ShareUnavailable -> ShareProblem(problem, name, actions)
+        is BrowseUiState.Problem.KeyChanged -> KeyChanged(problem, name, actions)
+        else -> Unit
+    }
+}
+
+/** The drawer's share is gone, or won't open. */
+@Composable
+private fun ShareProblem(problem: BrowseUiState.Problem, name: String, actions: BrowseActions) {
+    val editServer = Choice(stringResource(R.string.edit_server), actions.onEditServer)
+    when (problem) {
         is BrowseUiState.Problem.ShareMissing if problem.shares.isNotEmpty() ->
             ShareChoice(problem, name, actions.onUseShare)
         is BrowseUiState.Problem.ShareMissing ->
@@ -128,10 +156,9 @@ private fun ServerProblem(
                 icon = TansuIcons.MissingFolder,
                 title = stringResource(R.string.share_unavailable_title, problem.share, name),
                 body = stringResource(R.string.share_unavailable_body, name),
-                main = tryAgain,
+                main = Choice(stringResource(R.string.try_again), actions.onRetry),
                 other = editServer,
             )
-        is BrowseUiState.Problem.KeyChanged -> KeyChanged(problem, name, actions)
         else -> Unit
     }
 }

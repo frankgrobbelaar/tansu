@@ -1,5 +1,6 @@
 package io.github.frankgrobbelaar.tansu.files
 
+import com.hierynomus.sshj.userauth.fido.SecurityKeyPrivateKey
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withContext
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
+import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
@@ -28,6 +30,7 @@ import net.schmizz.sshj.sftp.RenameFlags
 import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPException
+import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
@@ -235,9 +238,12 @@ class SftpFileSystem(
                 ?.let {
                     PasswordUtils.createOneOff(it.toCharArray())
                 }
-        return readingKey {
+        val key = readingKey {
             client.loadKeys(secret.privateKey, null, passphrase).also { it.private }
         }
+        // A key kept on a security key signs only with it plugged in, which tansu can't ask for.
+        if (key.private is SecurityKeyPrivateKey) throw FileSystemException.SecurityKeyNeeded()
+        return key
     }
 
     /** Turns sshj's and the network's failures into the ones the UI explains. */
@@ -257,6 +263,9 @@ class SftpFileSystem(
                 in CONNECTION_GONE -> FileSystemException.Unreachable(server.host, e)
                 else -> FileSystemException.Unreadable(path, e)
             }
+        } catch (e: TransportException) {
+            throw if (noneInCommon(e)) FileSystemException.Incompatible(server.host, e)
+            else FileSystemException.Unreachable(server.host, e)
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         } catch (expected: RuntimeException) {
@@ -434,6 +443,15 @@ private fun refusalOf(e: SFTPException, path: String): FileSystemException =
         // one, or a disk that can't be read.
         else -> FileSystemException.Unreadable(path, e)
     }
+
+/**
+ * Whether [e] is tansu and the server finding no way of connecting in common: no key exchange,
+ * cipher or the like that both take. Whichever side sees it first says so.
+ */
+private fun noneInCommon(e: TransportException): Boolean =
+    e.disconnectReason == DisconnectReason.KEY_EXCHANGE_FAILED ||
+        // sshj's words when its list and the server's have nothing in common.
+        e.message.orEmpty().startsWith("Unable to reach a settlement")
 
 /** What [read] gives of a private key file, any way it fails meaning the key can't be read. */
 private inline fun <T> readingKey(read: () -> T): T =

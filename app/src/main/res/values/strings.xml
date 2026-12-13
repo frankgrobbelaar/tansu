@@ -65,6 +65,10 @@
     <string name="service_ssh">SSH</string>
     <string name="server_login_title">%1$s didn\'t accept the login</string>
     <string name="server_login_body">The login for %1$s was turned down. It may have been changed on the server.</string>
+    <string name="server_guest_title">%1$s doesn\'t let guests in</string>
+    <string name="server_guest_body">It signs every connection now, as Windows 11 does, which a guest can\'t. Sign in with a username and password instead.</string>
+    <string name="server_incompatible_title">Tansu can\'t talk to %1$s</string>
+    <string name="server_incompatible_body">Tansu and %1$s have no way of connecting in common: its SSH only takes ways too old or too new for tansu.</string>
     <string name="update_login">Update the login</string>
     <string name="share_missing_title">There\'s no %1$s share on %2$s</string>
     <string name="share_missing_body">It may have been renamed or removed. Edit the server to use another share.</string>
@@ -119,6 +123,10 @@
     <string name="fail_refused">%1$s is there, but turned the connection away. Check that %2$s is switched on there, and the port.</string>
     <string name="fail_login">%1$s didn\'t accept the login. Check the username and password.</string>
     <string name="fail_bad_key">Tansu can\'t open that key. If it has a passphrase, check it.</string>
+    <string name="fail_security_key">That key signs in only with a security key plugged in, which tansu can\'t use. Pick another key.</string>
+    <string name="fail_guest_refused">%1$s doesn\'t let guests in. Sign in with a username and password instead.</string>
+    <string name="fail_incompatible">Tansu and %1$s have no way of connecting in common: its SSH only takes ways too old or too new for tansu.</string>
+    <string name="fail_unexpected">Something tansu didn\'t expect went wrong: %1$s</string>
     <string name="fail_share">There\'s no share called %1$s on %2$s.</string>
     <string name="fail_share_choose">There\'s no share called %1$s on %2$s. It has these instead:</string>
     <string name="fail_share_unavailable">%2$s has a share called %1$s, but can\'t open the folder it\'s in. The disk it\'s on may not be mounted, or the folder may have moved.</string>

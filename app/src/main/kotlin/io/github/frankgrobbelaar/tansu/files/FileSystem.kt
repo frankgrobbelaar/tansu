@@ -168,6 +168,20 @@ sealed class FileSystemException(message: String, cause: Throwable? = null) :
     /** The private key can't be read: not a key, or the passphrase is wrong. */
     class BadKey(cause: Throwable? = null) : FileSystemException("Unreadable private key", cause)
 
+    /** The private key signs only with a security key plugged in, which tansu can't ask for. */
+    class SecurityKeyNeeded : FileSystemException("A key that needs a security key")
+
+    /** The SMB server won't let guests in: it signs every connection, as Windows 11's does. */
+    class GuestRefused(val host: String, cause: Throwable? = null) :
+        FileSystemException("$host doesn't let guests in", cause)
+
+    /**
+     * Tansu and the SFTP server have no way of connecting in common: no key exchange, cipher or the
+     * like that both take.
+     */
+    class Incompatible(val host: String, cause: Throwable? = null) :
+        FileSystemException("Nothing in common to connect to $host with", cause)
+
     /** The SMB share named for this drawer isn't on the server. */
     class ShareMissing(val share: String) : FileSystemException("No share called $share")
 

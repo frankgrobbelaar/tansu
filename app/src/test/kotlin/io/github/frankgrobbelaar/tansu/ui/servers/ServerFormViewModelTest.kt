@@ -100,6 +100,46 @@ class ServerFormViewModelTest {
     }
 
     @Test
+    fun `a check that fails in a way nobody foresaw goes back to the fields, saying what it was`() =
+        runTest {
+            answer = { throw IllegalStateException("Not a number") }
+            val form = form(Server.Kind.Smb)
+            form.fillSmb()
+
+            form.connect()
+
+            assertEquals(ServerFormUiState.Step.Filling, form.state.value.step)
+            assertEquals(
+                ServerFormUiState.Failure.Unexpected("IllegalStateException: Not a number"),
+                form.state.value.failure,
+            )
+            assertTrue(servers.all.first().isEmpty())
+        }
+
+    @Test
+    fun `a key, a guest or a server tansu can't use is said to be one, not out of reach`() =
+        runTest {
+            val form = form(Server.Kind.Smb)
+            form.fillSmb()
+            val failures =
+                mapOf(
+                    FileSystemException.SecurityKeyNeeded() to
+                        ServerFormUiState.Failure.SecurityKey,
+                    FileSystemException.GuestRefused("nas") to
+                        ServerFormUiState.Failure.GuestRefused,
+                    FileSystemException.Incompatible("nas") to
+                        ServerFormUiState.Failure.Incompatible,
+                )
+            for ((refusal, failure) in failures) {
+                answer = { throw refusal }
+
+                form.connect()
+
+                assertEquals(failure, form.state.value.failure)
+            }
+        }
+
+    @Test
     fun `a missing share offers the server's shares, and one tapped goes in the Share field`() =
         runTest {
             answer = { server ->

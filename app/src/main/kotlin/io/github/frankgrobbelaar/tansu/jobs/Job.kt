@@ -188,6 +188,8 @@ data class Failure(
         Exists,
         Unreadable,
         Unreachable,
+        /** Tansu and the server have no way of connecting in common. */
+        Incompatible,
         /** The server turned the login down, or the private key can't be read. */
         LoginRefused,
         /** The server's key isn't the one trusted. */

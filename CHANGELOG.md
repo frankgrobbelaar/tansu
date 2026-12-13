@@ -12,7 +12,15 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - A file a server can't read or write, as one another program has locked on an SMB share, fails
   on its own and the job goes on, rather than pausing the job as if the server were lost.
 - Anything unexpected from an SMB server counts as a dropped connection, where tansu could close.
-- A damaged private key file says it can't be read, where tansu could close.
+- A damaged private key file says it can't be read, where tansu could close. A key that signs
+  in only with a security key plugged in, which tansu can't use, says so.
+- An SFTP server tansu has no way of connecting to, as one that takes only very old or very new
+  ciphers, and an SMB server that turns guests away, as Windows 11 does, say so at once, rather
+  than being tried for ten seconds and shown as out of reach.
+- A login an SMB server let in only as a guest, as Samba does a name it doesn't know, is a login
+  turned down, rather than a server saved with a guest's access.
+- Something tansu didn't expect going wrong while it checks a server's details goes back to the
+  form, saying what it was, rather than closing tansu.
 - Files copied or opened from an SFTP server come down once: tansu asked for up to 4 MB more of
   each than it needed, so a folder of photos sent nearly twice the data.
 

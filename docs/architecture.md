@@ -33,8 +33,16 @@ delete. Screens and jobs only ever see this interface.
 A connection opens on first use, is shared by browsing and jobs, and reconnects after a drop.
 `Drawers` keeps one `FileSystem` per server, and so one connection, until the server is edited or
 removed. Library errors become a few typed errors (`FileSystemException`: `Unreachable`,
-`AuthFailed`, `BadKey`, `ShareMissing`, `HostKeyUnknown`, `HostKeyChanged`, `NotFound`,
-`AccessDenied`, `Unreadable`), which the UI puts into words; nothing else escapes a `FileSystem`.
+`AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `Incompatible`, `ShareMissing`,
+`HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `Unreadable`), which the UI puts
+into words; nothing else escapes a `FileSystem`. An SSH server with no way of connecting in
+common (no key exchange, cipher or the like that both take), and an SMB server that turns a guest
+away because it signs every connection, as Windows 11's does, are said at once, rather than tried
+for ten seconds and shown as out of reach. A private key kept on a security key
+(`ssh-keygen -t ed25519-sk`) signs only with it plugged in, which sshj can't ask for, so it's said
+to be one. A login Samba lets in only as a guest or anonymously, as it does a name it doesn't
+know with `map to guest = bad user`, is a login turned down, so a server is never saved with a
+guest's access in place of the login typed.
 
 Servers are given time, because a NAS reached through Tailscale is often waking up: Tailscale
 finding its way to it, or its disks spinning up. Connecting has 20 seconds, and each call 30.
@@ -258,7 +266,8 @@ keys are pinned per server.
 Adding a server checks it first: a throwaway connection lists the starting folder with the details
 as typed, and only then is anything saved. An SFTP server seen for the first time is refused with
 its key, which the user checks and trusts; the check then runs again with the key pinned. Editing
-keeps the pinned key unless the host or port changes.
+keeps the pinned key unless the host or port changes. A check that fails in a way nobody foresaw,
+a library's bug say, goes back to the fields, saying what it was, rather than closing tansu.
 
 Android 17 keeps apps off the local network until the user allows it (`ACCESS_LOCAL_NETWORK`, a
 runtime permission). Tansu asks when a server is first connected, and Browse explains it if a

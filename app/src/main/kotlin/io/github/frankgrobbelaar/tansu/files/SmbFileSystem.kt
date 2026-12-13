@@ -14,6 +14,7 @@ import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
+import com.hierynomus.smbj.session.SMB2GuestSigningRequiredException
 import com.hierynomus.smbj.session.Session as SmbSession
 import com.hierynomus.smbj.share.DiskShare
 import com.hierynomus.smbj.share.File
@@ -233,6 +234,9 @@ class SmbFileSystem(
                         throw FileSystemException.AuthFailed(server.host, e)
                     }
                 }
+            if (server.letInAsGuest(session.isGuest, session.isAnonymous)) {
+                throw FileSystemException.AuthFailed(server.host)
+            }
             signedIn = true
             return session
         } finally {
@@ -294,9 +298,8 @@ class SmbFileSystem(
                 else -> FileSystemException.Unreadable(path, e)
             }
         } catch (expected: RuntimeException) {
-            // smbj's own failures, of whatever kind, not the server answering no: a dropped
-            // connection, a request that timed out, or smbj tripping over what one left.
-            throw FileSystemException.Unreachable(server.host, expected)
+            // smbj's own failures, of whatever kind, not the server answering no.
+            throw smbFailureOf(expected, server)
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         }
@@ -462,6 +465,27 @@ internal inline fun <T> smbIo(path: String, block: () -> T): T =
     } catch (expected: RuntimeException) {
         throw IOException(expected)
     }
+
+/**
+ * What smbj's own failure [e], not the server answering no, means for [server]. A server that signs
+ * every connection, as Windows 11's does, can't take a guest: one that came as a guest is turned
+ * away, and a login it let in only as one was turned down. Anything else is a dropped connection, a
+ * request that timed out, or smbj tripping over what one left.
+ */
+internal fun smbFailureOf(e: RuntimeException, server: Server): FileSystemException =
+    when {
+        e !is SMB2GuestSigningRequiredException -> FileSystemException.Unreachable(server.host, e)
+        server.signIn == Server.SignIn.Guest -> FileSystemException.GuestRefused(server.host, e)
+        else -> FileSystemException.AuthFailed(server.host, e)
+    }
+
+/**
+ * Whether a login that isn't a guest's was let in only as a guest, or anonymously, as Samba lets in
+ * a name it doesn't know with `map to guest = bad user`: the login typed wasn't the one accepted,
+ * and would save a server with a guest's access.
+ */
+internal fun Server.letInAsGuest(guest: Boolean, anonymous: Boolean): Boolean =
+    signIn != Server.SignIn.Guest && (guest || anonymous)
 
 /** What the server refusing a file's read or write at [path] with [e] means. */
 private fun refusalOf(e: SMBApiException, path: String): FileSystemException =
