@@ -5,6 +5,7 @@ import io.github.frankgrobbelaar.tansu.MainDispatcherRule
 import io.github.frankgrobbelaar.tansu.MemoryStore
 import io.github.frankgrobbelaar.tansu.TansuSettings
 import io.github.frankgrobbelaar.tansu.Theme
+import io.github.frankgrobbelaar.tansu.files.HostKey
 import io.github.frankgrobbelaar.tansu.servers.SavedServers
 import io.github.frankgrobbelaar.tansu.servers.Server
 import io.github.frankgrobbelaar.tansu.updates.Update
@@ -32,7 +33,7 @@ class SettingsViewModelTest {
         override val all = MutableStateFlow(emptyList<Server>())
         override val added = MutableSharedFlow<Server>()
 
-        override suspend fun trustKey(serverId: String, fingerprint: String) = Unit
+        override suspend fun trustKey(serverId: String, key: HostKey) = Unit
 
         override suspend fun useShare(serverId: String, share: String) = Unit
 

@@ -1,5 +1,6 @@
 package io.github.frankgrobbelaar.tansu.servers
 
+import io.github.frankgrobbelaar.tansu.files.HostKey
 import kotlinx.serialization.Serializable
 
 /** An SMB share or SFTP server the user added. Its password or key lives apart, in [Secrets]. */
@@ -20,7 +21,16 @@ data class Server(
     val keyName: String = "",
     /** The SFTP host key fingerprint trusted when the server was added. */
     val hostKey: String = "",
+    /**
+     * The trusted host key's algorithm, `ssh-ed25519` say, which tansu asks the server for first;
+     * empty for a key trusted before tansu kept it.
+     */
+    val hostKeyAlgorithm: String = "",
 ) {
+    /** The SFTP host key trusted, if one is. */
+    val trustedKey: HostKey?
+        get() = hostKey.takeIf { it.isNotEmpty() }?.let { HostKey(hostKeyAlgorithm, it) }
+
     /** Browse's top folder in this server's drawer. */
     val root: String
         get() = "/" + folder.trim('/')

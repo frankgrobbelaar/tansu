@@ -113,7 +113,7 @@ class SftpFileSystemTest {
     }
 
     private fun sftp(
-        pinned: String = hostKey.fingerprint,
+        pinned: HostKey? = hostKey,
         secret: Secret = Secret(password = "elm"),
         signIn: Server.SignIn = Server.SignIn.Password,
         sockets: SocketFactory = SocketFactory.getDefault(),
@@ -127,7 +127,8 @@ class SftpFileSystemTest {
                 port = sshd.port,
                 username = "sam",
                 signIn = signIn,
-                hostKey = pinned,
+                hostKey = pinned?.fingerprint.orEmpty(),
+                hostKeyAlgorithm = pinned?.algorithm.orEmpty(),
             ),
             OneSecret(secret),
             sockets = sockets,
@@ -153,7 +154,7 @@ class SftpFileSystemTest {
 
     @Test
     fun `a server seen for the first time is refused, showing its key`() {
-        sftp(pinned = "").use { files ->
+        sftp(pinned = null).use { files ->
             val refused = refusal<FileSystemException.HostKeyUnknown>(files)
 
             assertEquals(hostKey, refused.key)
@@ -163,11 +164,41 @@ class SftpFileSystemTest {
 
     @Test
     fun `a key other than the trusted one blocks the connection`() {
-        sftp(pinned = "SHA256:somethingElse").use { files ->
+        sftp(pinned = HostKey(hostKey.algorithm, "SHA256:somethingElse")).use { files ->
             val refused = refusal<FileSystemException.HostKeyChanged>(files)
 
             assertEquals("SHA256:somethingElse", refused.trusted)
             assertEquals(hostKey, refused.presented)
+        }
+    }
+
+    @Test
+    fun `a server that adds a kind of key sshj would rather have is still known by the one trusted`() {
+        // An RSA key trusted, then an ECDSA one added beside it, as an upgrade or ssh-keygen -A
+        // can: sshj would rather have ECDSA, so it asks for the kind of key trusted first.
+        val rsaKeys =
+            KeyPairGenerator.getInstance("RSA").apply { initialize(RSA_BITS) }.genKeyPair()
+        sshd.stop(true)
+        sshd =
+            server().apply {
+                keyPairProvider = KeyPairProvider.wrap(rsaKeys, hostKeys)
+                start()
+            }
+        val trusted = hostKeyOf(rsaKeys.public)
+
+        sftp(pinned = trusted).use { files ->
+            assertTrue(runBlocking { files.list("/") }.any { it.name == "notes.txt" })
+        }
+        // A key trusted before tansu kept its kind leaves sshj to take the one it would rather.
+        sftp(pinned = HostKey("", trusted.fingerprint)).use {
+            refusal<FileSystemException.HostKeyChanged>(it)
+        }
+    }
+
+    @Test
+    fun `a key trusted before tansu kept its kind still lets the server in`() {
+        sftp(pinned = HostKey("", hostKey.fingerprint)).use { files ->
+            assertTrue(runBlocking { files.list("/") }.any { it.name == "notes.txt" })
         }
     }
 
@@ -391,7 +422,8 @@ class SftpFileSystemTest {
         val blob = Base64.getDecoder().decode(CLIENT_PUBLIC_KEY)
         val key = Buffer.PlainBuffer(blob).readPublicKey()
 
-        assertEquals(HostKey("ED25519", CLIENT_FINGERPRINT), hostKeyOf(key))
+        assertEquals(HostKey("ssh-ed25519", CLIENT_FINGERPRINT), hostKeyOf(key))
+        assertEquals("ED25519", hostKeyOf(key).type)
     }
 
     /**
@@ -576,6 +608,7 @@ class SftpFileSystemTest {
         const val CLIENT_FINGERPRINT = "SHA256:3+YdfCd7VxYj6vTHGfSg8y/dauFOlslggxoxhQQNZgw"
 
         const val KEY_LINE = 70
+        const val RSA_BITS = 2048
         const val CHECK = 0x5eed_5eedL
         const val KEY_HANDLE = 64
         const val PAD_TO = 8

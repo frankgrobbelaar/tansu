@@ -209,7 +209,7 @@ class ServerFormViewModelTest {
 
     @Test
     fun `the first SFTP connection asks to trust the server's key, then pins it`() = runTest {
-        val key = HostKey("ED25519", "SHA256:abc")
+        val key = HostKey("ssh-ed25519", "SHA256:abc")
         answer = { server ->
             if (server.hostKey != key.fingerprint) throw FileSystemException.HostKeyUnknown(key)
         }
@@ -226,7 +226,7 @@ class ServerFormViewModelTest {
 
         form.trust()
         assertTrue(form.state.value.done)
-        assertEquals("SHA256:abc", servers.all.first().single().hostKey)
+        assertEquals(key, servers.all.first().single().trustedKey)
     }
 
     @Test
@@ -240,6 +240,7 @@ class ServerFormViewModelTest {
                 22,
                 username = "sam",
                 hostKey = "SHA256:abc",
+                hostKeyAlgorithm = "ssh-ed25519",
             )
         servers.save(home, Secret(password = "elm"))
         val form = form(Server.Kind.Sftp, serverId = "home")
@@ -252,6 +253,7 @@ class ServerFormViewModelTest {
         form.edit { it.copy(host = "home.tailnet") }
         form.connect()
         assertEquals("", checked.last().first.hostKey)
+        assertEquals("", checked.last().first.hostKeyAlgorithm)
         assertEquals("home", checked.last().first.id)
     }
 
@@ -342,7 +344,7 @@ class ServerFormViewModelTest {
         val stubborn = ServerCheck { _, _ ->
             withContext(NonCancellable) {
                 gate.await()
-                throw FileSystemException.HostKeyUnknown(HostKey("ED25519", "SHA256:typo"))
+                throw FileSystemException.HostKeyUnknown(HostKey("ssh-ed25519", "SHA256:typo"))
             }
         }
         val form =

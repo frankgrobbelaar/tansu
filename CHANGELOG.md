@@ -21,6 +21,9 @@ What changed in each version of tansu, newest first, in plain words. A release m
   turned down, rather than a server saved with a guest's access.
 - Something tansu didn't expect going wrong while it checks a server's details goes back to the
   form, saying what it was, rather than closing tansu.
+- An SFTP server that adds a newer kind of key beside the one trusted, as an upgrade can, is no
+  longer said to have changed its key: tansu asks for the kind of key it trusts first. This holds
+  for keys trusted from this version on.
 - Files copied or opened from an SFTP server come down once: tansu asked for up to 4 MB more of
   each than it needed, so a folder of photos sent nearly twice the data.
 

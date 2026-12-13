@@ -1,6 +1,7 @@
 package io.github.frankgrobbelaar.tansu.servers
 
 import io.github.frankgrobbelaar.tansu.MemoryStore
+import io.github.frankgrobbelaar.tansu.files.HostKey
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -66,9 +67,9 @@ class ServersTest {
     fun `trusting a key pins it on the server`() = runTest {
         servers.save(home, Secret(password = "elm"))
 
-        servers.trustKey("home", "SHA256:abc")
+        servers.trustKey("home", HostKey("ssh-ed25519", "SHA256:abc"))
 
-        assertEquals("SHA256:abc", servers.find("home")?.hostKey)
+        assertEquals(HostKey("ssh-ed25519", "SHA256:abc"), servers.find("home")?.trustedKey)
     }
 
     @Test

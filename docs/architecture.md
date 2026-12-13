@@ -261,7 +261,10 @@ and the next check clears it away. See [releasing.md](releasing.md).
 Server details (name, kind, host, port, share or folder, username) are kept in DataStore.
 Passwords and private keys are encrypted with AES-GCM under a non-exportable Android Keystore key,
 decrypted only to connect, never logged, and excluded from backups and device transfer. SFTP host
-keys are pinned per server.
+keys are pinned per server with their algorithm (`Server.hostKeyAlgorithm`), which tansu asks the
+server for first, as OpenSSH does for a host in `known_hosts`: a server that adds a kind of key
+sshj would rather have, as an upgrade or `ssh-keygen -A` can, still sends the one pinned. A key
+pinned before tansu kept its algorithm leaves sshj to its own order until a key is trusted again.
 
 Adding a server checks it first: a throwaway connection lists the starting folder with the details
 as typed, and only then is anything saved. An SFTP server seen for the first time is refused with

@@ -394,7 +394,7 @@ class BrowseViewModel(
     fun trustNewKey() {
         val problem = listing.value.problem as? BrowseUiState.Problem.KeyChanged ?: return
         val serverId = here.value.drawer.id
-        viewModelScope.launch { servers.trustKey(serverId, problem.presented.fingerprint) }
+        viewModelScope.launch { servers.trustKey(serverId, problem.presented) }
     }
 
     /** Leaves a server whose key changed blocked, and goes back to the phone. */

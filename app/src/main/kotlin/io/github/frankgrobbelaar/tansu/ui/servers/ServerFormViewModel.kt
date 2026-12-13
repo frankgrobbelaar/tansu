@@ -235,7 +235,7 @@ class ServerFormViewModel(
     /** Trusts the key the server sent, then connects again with it pinned. */
     fun trust() {
         val trust = _state.value.step as? ServerFormUiState.Step.Trust ?: return
-        pinned = Pinned(trust.key.fingerprint, trust.host, trust.port)
+        pinned = Pinned(trust.key, trust.host, trust.port)
         _state.update { it.copy(step = ServerFormUiState.Step.Filling) }
         connect()
     }
@@ -256,7 +256,7 @@ class ServerFormViewModel(
                 Secret()
             }
         privateKey = secret.privateKey
-        if (server.hostKey.isNotEmpty()) pinned = Pinned(server.hostKey, server.host, server.port)
+        server.trustedKey?.let { pinned = Pinned(it, server.host, server.port) }
         _state.update {
             it.copy(
                 draft = restored ?: draftOf(server),
@@ -275,6 +275,8 @@ class ServerFormViewModel(
                 Server.Kind.Smb -> draft.signIn.takeIf { it == Server.SignIn.Guest }
                 Server.Kind.Sftp -> draft.signIn.takeIf { it == Server.SignIn.Key }
             } ?: Server.SignIn.Password
+        // A key is the server's at the address it was trusted at, not another's.
+        val trusted = pinned?.takeIf { it.host == host && it.port == port }?.key
         return Server(
             id = id,
             name = draft.name.trim().ifEmpty { host },
@@ -286,7 +288,8 @@ class ServerFormViewModel(
             username = if (signIn == Server.SignIn.Guest) "" else draft.username.trim(),
             signIn = signIn,
             keyName = if (signIn == Server.SignIn.Key) draft.keyName else "",
-            hostKey = pinned?.takeIf { it.host == host && it.port == port }?.fingerprint ?: "",
+            hostKey = trusted?.fingerprint.orEmpty(),
+            hostKeyAlgorithm = trusted?.algorithm.orEmpty(),
         )
     }
 
@@ -305,7 +308,7 @@ class ServerFormViewModel(
             Server.SignIn.Guest -> Secret()
         }
 
-    private data class Pinned(val fingerprint: String, val host: String, val port: Int)
+    private data class Pinned(val key: HostKey, val host: String, val port: Int)
 
     companion object {
         private const val ID = "id"

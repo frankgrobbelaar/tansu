@@ -1,6 +1,7 @@
 package io.github.frankgrobbelaar.tansu.servers
 
 import io.github.frankgrobbelaar.tansu.files.FileSystem
+import io.github.frankgrobbelaar.tansu.files.HostKey
 import io.github.frankgrobbelaar.tansu.files.ListsShares
 import java.io.Closeable
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ interface SavedServers {
     val added: SharedFlow<Server>
 
     /** Pins a new host key after the user chose to trust it. */
-    suspend fun trustKey(serverId: String, fingerprint: String)
+    suspend fun trustKey(serverId: String, key: HostKey)
 
     /**
      * Points an SMB server at [share], one it has, in place of a share that's gone, from its top: a
@@ -53,8 +54,10 @@ class Servers(private val store: ServerStore, private val secrets: Secrets) : Sa
         if (isNew) newlyAdded.emit(server)
     }
 
-    override suspend fun trustKey(serverId: String, fingerprint: String) {
-        store.update(serverId) { it.copy(hostKey = fingerprint) }
+    override suspend fun trustKey(serverId: String, key: HostKey) {
+        store.update(serverId) {
+            it.copy(hostKey = key.fingerprint, hostKeyAlgorithm = key.algorithm)
+        }
     }
 
     override suspend fun useShare(serverId: String, share: String) {

@@ -123,8 +123,15 @@ private fun closeQuietly(stream: Closeable) {
     }
 }
 
-/** A server's identity key, as its fingerprint is shown and pinned. */
-data class HostKey(val type: String, val fingerprint: String)
+/**
+ * A server's identity key: its [algorithm] as SSH names it, `ssh-ed25519` say, and the fingerprint
+ * it's shown and pinned by.
+ */
+data class HostKey(val algorithm: String, val fingerprint: String) {
+    /** The kind of key, as it's shown: `ssh-ed25519` is ED25519, `ecdsa-sha2-nistp256` ECDSA. */
+    val type: String
+        get() = algorithm.removePrefix("ssh-").substringBefore('-').uppercase()
+}
 
 /** What went wrong reaching a file system, in terms the UI can put into words. */
 sealed class FileSystemException(message: String, cause: Throwable? = null) :

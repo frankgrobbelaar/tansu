@@ -182,7 +182,7 @@ class SftpFileSystem(
     ): T = withContext(io) { sessions.use(retry) { session -> mapErrors(path) { block(session) } } }
 
     private fun connect(secret: Secret): Session {
-        val verifier = PinnedKey(server.hostKey)
+        val verifier = PinnedKey(server.trustedKey)
         val client =
             SSHClient(DefaultConfig()).apply {
                 socketFactory = sockets
@@ -480,35 +480,42 @@ private inline fun quietly(block: () -> Unit) {
 }
 
 /** Accepts only the pinned key, remembering what was presented so a refusal can say why. */
-private class PinnedKey(private val pinned: String) : HostKeyVerifier {
+private class PinnedKey(private val pinned: HostKey?) : HostKeyVerifier {
     private var presented: HostKey? = null
 
     override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
         val seen = hostKeyOf(key).also { presented = it }
-        return pinned.isNotEmpty() && seen.fingerprint == pinned
+        return seen.fingerprint == pinned?.fingerprint
     }
 
-    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = emptyList()
+    /**
+     * The pinned key's algorithm, which sshj then asks the server for first, as OpenSSH does for a
+     * host in known_hosts: a server that adds a kind of key sshj would rather have, as an upgrade
+     * or `ssh-keygen -A` can, still sends the one pinned. sshj takes the kind of key the algorithm
+     * is for, so `ssh-rsa` stands for RSA's SHA-2 signatures too. A key pinned before tansu kept
+     * its algorithm leaves sshj to its own order.
+     */
+    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> =
+        listOfNotNull(pinned?.algorithm?.takeIf { it.isNotEmpty() })
 
     /** Why the server's key was refused, when it was. */
     fun refusal(): FileSystemException? {
         val seen = presented ?: return null
         return when {
-            pinned.isEmpty() -> FileSystemException.HostKeyUnknown(seen)
-            seen.fingerprint != pinned -> FileSystemException.HostKeyChanged(pinned, seen)
+            pinned == null -> FileSystemException.HostKeyUnknown(seen)
+            seen.fingerprint != pinned.fingerprint ->
+                FileSystemException.HostKeyChanged(pinned.fingerprint, seen)
             else -> null
         }
     }
 }
 
-/** A key's type and its SHA-256 fingerprint, as `ssh-keygen -lf` shows it. */
+/** A key's algorithm and its SHA-256 fingerprint, as `ssh-keygen -lf` shows it. */
 fun hostKeyOf(key: PublicKey): HostKey {
     val blob = Buffer.PlainBuffer().putPublicKey(key).compactData
     val digest = MessageDigest.getInstance("SHA-256").digest(blob)
     return HostKey(
-        // "ssh-ed25519" reads as ED25519, "ecdsa-sha2-nistp256" as ECDSA.
-        type =
-            KeyType.fromKey(key).toString().removePrefix("ssh-").substringBefore('-').uppercase(),
+        algorithm = KeyType.fromKey(key).toString(),
         fingerprint = "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest),
     )
 }

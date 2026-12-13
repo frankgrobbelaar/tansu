@@ -52,12 +52,12 @@ class BrowseViewModelTest {
     private class FakeServers : SavedServers {
         override val all = MutableStateFlow(emptyList<Server>())
         override val added = MutableSharedFlow<Server>(extraBufferCapacity = 1)
-        val trusted = mutableMapOf<String, String>()
+        val trusted = mutableMapOf<String, HostKey>()
         val shares = mutableMapOf<String, String>()
         val removed = mutableListOf<String>()
 
-        override suspend fun trustKey(serverId: String, fingerprint: String) {
-            trusted[serverId] = fingerprint
+        override suspend fun trustKey(serverId: String, key: HostKey) {
+            trusted[serverId] = key
         }
 
         override suspend fun useShare(serverId: String, share: String) {
@@ -395,7 +395,7 @@ class BrowseViewModelTest {
     @Test
     fun `a changed key blocks the server until its new key is trusted`() = runTest {
         drawers.value = listOf(phone, nas)
-        val sent = HostKey("ED25519", "SHA256:new")
+        val sent = HostKey("ssh-ed25519", "SHA256:new")
         nasFiles.failures["/"] = FileSystemException.HostKeyChanged("SHA256:old", sent)
         val browse = viewModel()
         browse.state.test {
@@ -406,7 +406,7 @@ class BrowseViewModelTest {
             )
 
             browse.trustNewKey()
-            assertEquals("SHA256:new", servers.trusted["nas"])
+            assertEquals(sent, servers.trusted["nas"])
         }
     }
 
