@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.Socket
@@ -96,6 +97,8 @@ class SftpFileSystemTest {
                     )
                 // OpenSSH refuses an SFTP message over 256 KiB; MINA takes bigger unless told.
                 SftpModuleProperties.MAX_WRITEDATA_PACKET_LENGTH.set(this, OPENSSH_MAX_WRITE)
+                // OpenSSH sends at most a little under 256 KiB for a read; MINA less unless told.
+                SftpModuleProperties.MAX_READDATA_PACKET_LENGTH.set(this, OPENSSH_MAX_READ)
                 fileSystemFactory = VirtualFileSystemFactory(folder.root.toPath())
                 start()
             }
@@ -286,6 +289,37 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a file read through as jobs read it is asked of the server once, in whole chunks`() {
+        val bytes = Random(5).nextBytes(WHOLE)
+        File(folder.root, "photos/film.mp4").writeBytes(bytes)
+        sftp().use { files ->
+            val (read, counts) = runBlocking { files.read("/photos/film.mp4") }.use(::readThrough)
+
+            assertArrayEquals(bytes, read)
+            // As much as is asked for, so a copy writes as much at a time as it reads.
+            assertTrue(counts.dropLast(1).all { it == CHUNK })
+            assertEquals(WHOLE.toLong(), served.get())
+        }
+    }
+
+    @Test
+    fun `the start of a file read a little at a time brings little more of it down`() {
+        File(folder.root, "photos/big.jpg").writeBytes(Random(9).nextBytes(WHOLE))
+        sftp().use { files ->
+            runBlocking { files.read("/photos/big.jpg") }
+                .use { input ->
+                    // As a photo's start is read for the thumbnail in it: a marker, then the rest
+                    // of its start, a few kilobytes at a time.
+                    input.read()
+                    input.read()
+                    val piece = ByteArray(HEAD_PIECE)
+                    repeat(HEAD / HEAD_PIECE) { input.readNBytes(piece, 0, piece.size) }
+                }
+            assertTrue(served.get() < 4 * HEAD)
+        }
+    }
+
+    @Test
     fun `a file whose connection drops as it's read reads on where it broke, on a new one`() {
         val bytes = Random(7).nextBytes(WHOLE)
         File(folder.root, "photos/film.mp4").writeBytes(bytes)
@@ -353,6 +387,19 @@ class SftpFileSystemTest {
                 if (broke) throw e
                 broke = true
             }
+        }
+    }
+
+    /** All of [input], read 256 KiB at a time as jobs read it, and how much each read gave. */
+    private fun readThrough(input: InputStream): Pair<ByteArray, List<Int>> {
+        val read = ByteArrayOutputStream()
+        val counts = mutableListOf<Int>()
+        val buffer = ByteArray(CHUNK)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return read.toByteArray() to counts
+            counts += count
+            read.write(buffer, 0, count)
         }
     }
 
@@ -480,6 +527,13 @@ class SftpFileSystemTest {
 
         /** The most data OpenSSH's sftp-server takes in one write, near enough. */
         const val OPENSSH_MAX_WRITE = 256 * 1024 - 1024
+
+        /** The most OpenSSH's sftp-server sends for one read: asked for more, it sends that. */
+        const val OPENSSH_MAX_READ = 256 * 1024 - 1024
+
+        /** The start of a photo read for its thumbnail, and the pieces it's read in. */
+        const val HEAD = 64 * 1024
+        const val HEAD_PIECE = 8 * 1024
 
         // A throwaway key made for this test with `ssh-keygen -t ed25519`; it guards nothing.
         val CLIENT_KEY =

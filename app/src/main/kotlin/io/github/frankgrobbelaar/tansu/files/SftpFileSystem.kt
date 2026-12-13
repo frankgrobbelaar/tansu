@@ -294,28 +294,48 @@ private val CONNECTION_GONE =
     )
 
 /**
- * A file on the server being read, from [start] on, on the connection it was opened on. It fails as
- * [sftpIo] says.
+ * A file on the server being read, from [start] on, on the connection it was opened on, with the
+ * next pieces asked for before they're read, so a transfer isn't a round trip per piece. sshj asks
+ * for each piece as much as is read at once, and drops every piece in flight when the server sends
+ * one short, as OpenSSH does any piece asked for over 255 KiB, which then comes again. So it asks
+ * sshj for at most [PIECE] at a time, which a server sends whole, and fills what's read from as
+ * many pieces as that takes. A stream read in big pieces from the first, as a copy's is, keeps
+ * [MANY] in flight; one read a little at a time, as a photo's start is for the thumbnail in it,
+ * keeps [FEW], so little is asked for that's never read. It fails as [sftpIo] says.
  */
 private class SftpInput(
     private val file: RemoteFile,
-    start: Long,
+    private val start: Long,
     private val path: String,
     private val lost: AtomicBoolean,
 ) : InputStream() {
-    private val ahead = file.ReadAheadRemoteFileInputStream(READ_AHEAD, start)
+    /** sshj's stream, made at the first read, which says how many pieces to keep in flight. */
+    private var ahead: InputStream? = null
+    private val one = ByteArray(1)
 
-    override fun read(): Int = io { ahead.read() }
+    override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and BYTE
 
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = io {
-        ahead.read(buffer, offset, length)
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val stream =
+            ahead
+                ?: file
+                    .ReadAheadRemoteFileInputStream(if (length >= PIECE) MANY else FEW, start)
+                    .also { ahead = it }
+        var done = 0
+        while (done < length) {
+            val read = io { stream.read(buffer, offset + done, minOf(length - done, PIECE)) }
+            if (read < 0) break
+            done += read
+        }
+        return if (done == 0) -1 else done
     }
 
-    override fun available(): Int = io { ahead.available() }
+    override fun available(): Int = ahead?.let { io { it.available() } } ?: 0
 
     override fun close() {
         try {
-            io { ahead.close() }
+            ahead?.let { io { it.close() } }
         } finally {
             io { file.close() }
         }
@@ -324,8 +344,13 @@ private class SftpInput(
     private inline fun <T> io(block: () -> T): T = sftpIo(path, lost, block)
 
     private companion object {
-        /** Requests kept in flight, so a transfer isn't one round trip per chunk. */
-        const val READ_AHEAD = 16
+        /** What sshj's own downloads ask for at a time. */
+        const val PIECE = 32 * 1024
+
+        /** 2 MiB, as OpenSSH's sftp keeps in flight, and as much as sshj lets the server send. */
+        const val MANY = 64
+        const val FEW = 16
+        const val BYTE = 0xFF
     }
 }
 

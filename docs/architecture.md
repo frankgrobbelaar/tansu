@@ -60,8 +60,16 @@ out.
 
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server
-turns down for the end of the file, so tansu reads with its own. SFTP reads keep 16 requests in
-flight.
+turns down for the end of the file, so tansu reads with its own.
+
+SFTP reads ask for the next pieces before they're read. sshj asks for each piece as much as is
+read at once, and drops every piece in flight when the server sends one short, as OpenSSH does
+any piece asked for over 255 KiB: read 256 KiB at a time, as jobs read, a 3 MiB file came down
+nearly twice. So tansu asks sshj for 32 KiB at a time, which a server sends whole, and fills each
+read from as many pieces as it takes, so a copy still writes 256 KiB at a time. A stream read in
+big pieces from the first, as a copy's is, keeps 64 in flight (2 MiB, as OpenSSH's own sftp
+does, and as much as sshj lets the server send at once); one read a little at a time, as a
+photo's start is for the thumbnail in it, keeps 16, so little is asked for that's never read.
 
 An SMB share that isn't there comes with the shares the server does have: Browse offers them in
 place of the missing one, and saves the one tapped as the drawer's share, opening it at its top,
