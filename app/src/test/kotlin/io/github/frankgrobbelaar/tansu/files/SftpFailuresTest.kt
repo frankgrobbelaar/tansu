@@ -3,6 +3,7 @@ package io.github.frankgrobbelaar.tansu.files
 import java.io.IOException
 import java.net.SocketException
 import java.util.concurrent.atomic.AtomicBoolean
+import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.common.SSHException
 import net.schmizz.sshj.connection.ConnectionException
 import net.schmizz.sshj.sftp.Response
@@ -72,6 +73,25 @@ class SftpFailuresTest {
             assertFalse(thrown is StreamRefused)
             assertTrue(lost.get())
         }
+    }
+
+    @Test
+    fun `only finding nothing in common with the server is said as such`() {
+        val settlement =
+            TransportException(
+                "Unable to reach a settlement of Client2ServerCompressionAlgorithms: [none] and [zlib]"
+            )
+        val signature =
+            TransportException(
+                DisconnectReason.KEY_EXCHANGE_FAILED,
+                "KeyExchange signature verification failed",
+            )
+
+        assertTrue(transportFailureOf(settlement, "home") is FileSystemException.Incompatible)
+        assertTrue(transportFailureOf(signature, "home") is FileSystemException.Unexpected)
+        val dropped =
+            transportFailureOf(TransportException("Broken transport; encountered EOF"), "home")
+        assertTrue(dropped is FileSystemException.Unreachable)
     }
 
     /** What a stream fails with when sshj fails with [e]. */

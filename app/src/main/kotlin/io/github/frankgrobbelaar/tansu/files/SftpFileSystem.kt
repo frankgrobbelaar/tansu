@@ -268,8 +268,7 @@ class SftpFileSystem(
                 else -> FileSystemException.Unreadable(path, e)
             }
         } catch (e: TransportException) {
-            throw if (noneInCommon(e)) FileSystemException.Incompatible(server.host, e)
-            else FileSystemException.Unreachable(server.host, e)
+            throw transportFailureOf(e, server.host)
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         } catch (expected: RuntimeException) {
@@ -477,13 +476,22 @@ private fun refusalOf(e: SFTPException, path: String): FileSystemException =
     }
 
 /**
- * Whether [e] is tansu and the server finding no way of connecting in common: no key exchange,
- * cipher or the like that both take. Whichever side sees it first says so.
+ * What sshj's transport failing with [e] means for [host]. Tansu and the server having no way of
+ * connecting in common, no key exchange, cipher or the like that both take, is said as such: sshj
+ * always sees that itself, as it has both lists once the server's comes, which the server sends
+ * before it can know. The rest of a key exchange failing, as a signature that doesn't check out or
+ * the server saying it failed, isn't the network's either, nor is it fixed by trying again.
+ * Anything else is the connection lost.
  */
-private fun noneInCommon(e: TransportException): Boolean =
-    e.disconnectReason == DisconnectReason.KEY_EXCHANGE_FAILED ||
+internal fun transportFailureOf(e: TransportException, host: String): FileSystemException =
+    when {
         // sshj's words when its list and the server's have nothing in common.
-        e.message.orEmpty().startsWith("Unable to reach a settlement")
+        e.message.orEmpty().startsWith("Unable to reach a settlement") ->
+            FileSystemException.Incompatible(host, e)
+        e.disconnectReason == DisconnectReason.KEY_EXCHANGE_FAILED ->
+            FileSystemException.Unexpected(host, e)
+        else -> FileSystemException.Unreachable(host, e)
+    }
 
 /** What [read] gives of a private key file, any way it fails meaning the key can't be read. */
 private inline fun <T> readingKey(read: () -> T): T =
