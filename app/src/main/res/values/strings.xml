@@ -71,6 +71,8 @@
     <string name="server_guest_only_body">It didn\'t know the username, so it gave tansu a guest\'s access instead. Check the username, or sign in as a guest.</string>
     <string name="server_incompatible_title">Tansu can\'t talk to %1$s</string>
     <string name="server_incompatible_body">Tansu and %1$s have no way of connecting in common: its SSH only takes ways too old or too new for tansu.</string>
+    <string name="server_unexpected_title">Something went wrong connecting to %1$s</string>
+    <string name="server_unexpected_body">It wasn\'t the network or the login, but something tansu didn\'t expect: %1$s</string>
     <string name="update_login">Update the login</string>
     <string name="share_missing_title">There\'s no %1$s share on %2$s</string>
     <string name="share_missing_body">It may have been renamed or removed. Edit the server to use another share.</string>

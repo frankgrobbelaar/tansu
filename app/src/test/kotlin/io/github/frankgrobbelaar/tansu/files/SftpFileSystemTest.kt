@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.Socket
+import java.net.SocketAddress
 import java.net.SocketException
 import java.nio.file.FileAlreadyExistsException
 import java.security.KeyPair
@@ -400,6 +401,18 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `sshj tripping over itself as it connects says what it was, rather than out of reach`() {
+        val sockets = BreakingSockets(trips = true)
+        sftp(sockets = sockets).use { files ->
+            val thrown = refusal<FileSystemException.Unexpected>(files)
+
+            assertEquals("IllegalStateException: Tripped over itself", thrown.detail)
+            // Not tried again, as a connection that dropped would be.
+            assertEquals(1, sockets.count)
+        }
+    }
+
+    @Test
     fun `a connection a stream lost fails every stream on it, and is made anew for what's next`() {
         val sockets = BreakingSockets()
         sftp(sockets = sockets).use { files ->
@@ -491,13 +504,17 @@ class SftpFileSystemTest {
      * Makes sockets as the system does, whose writes [breakAll] makes fail, as a connection's do
      * once the server's gone, while what was on its way still comes in.
      */
-    private class BreakingSockets : SocketFactory() {
+    private class BreakingSockets(private val trips: Boolean = false) : SocketFactory() {
         private val made = CopyOnWriteArrayList<BreakingSocket>()
+
+        /** How many sockets were made. */
+        val count: Int
+            get() = made.size
 
         /** Breaks the sockets made so far; the next ones are whole. */
         fun breakAll() = made.forEach { it.broken = true }
 
-        override fun createSocket(): Socket = BreakingSocket().also { made += it }
+        override fun createSocket(): Socket = BreakingSocket(trips).also { made += it }
 
         // sshj makes its sockets unconnected, and connects them itself.
         override fun createSocket(host: String?, port: Int): Socket = unconnectedOnly()
@@ -522,9 +539,17 @@ class SftpFileSystemTest {
             throw UnsupportedOperationException("Only unconnected sockets are made")
     }
 
-    /** A socket whose writes fail once it's [broken]. */
-    private class BreakingSocket : Socket() {
+    /**
+     * A socket whose writes fail once it's [broken]; one that [trips] fails to connect as no socket
+     * would, as a library's own bug does.
+     */
+    private class BreakingSocket(private val trips: Boolean) : Socket() {
         @Volatile var broken = false
+
+        override fun connect(endpoint: SocketAddress?, timeout: Int) {
+            check(!trips) { "Tripped over itself" }
+            super.connect(endpoint, timeout)
+        }
 
         override fun getOutputStream(): OutputStream {
             val sending = super.getOutputStream()

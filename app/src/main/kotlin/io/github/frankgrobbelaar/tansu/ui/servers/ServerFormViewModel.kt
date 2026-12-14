@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.frankgrobbelaar.tansu.TansuApplication
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.HostKey
+import io.github.frankgrobbelaar.tansu.files.detailOf
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.SecretLost
 import io.github.frankgrobbelaar.tansu.servers.Server
@@ -166,7 +167,7 @@ class ServerFormViewModel(
      * saying what it was, rather than closing tansu.
      */
     private val unforeseen = CoroutineExceptionHandler { _, e ->
-        val what = listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
+        val what = detailOf(e)
         _state.update {
             it.copy(
                 step = ServerFormUiState.Step.Filling,
@@ -477,5 +478,7 @@ private fun ServerFormUiState.withRefusal(
             filling.copy(failure = ServerFormUiState.Failure.SecurityKey)
         is FileSystemException.Incompatible ->
             filling.copy(failure = ServerFormUiState.Failure.Incompatible)
+        is FileSystemException.Unexpected ->
+            filling.copy(failure = ServerFormUiState.Failure.Unexpected(e.detail))
     }
 }

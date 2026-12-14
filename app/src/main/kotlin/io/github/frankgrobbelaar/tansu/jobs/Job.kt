@@ -196,6 +196,8 @@ data class Failure(
         LetInAsGuest,
         /** The server's key isn't the one trusted. */
         KeyChanged,
+        /** Connecting to the server failed in a way nobody foresaw. */
+        Unexpected,
         /** A folder can't be copied or moved into itself. */
         IntoItself,
         /** The copy's size didn't match, so the original was kept. */

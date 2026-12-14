@@ -11,7 +11,10 @@ What changed in each version of tansu, newest first, in plain words. A release m
   from Wi-Fi to mobile data, tansu connects again, where it could close.
 - A file a server can't read or write, as one another program has locked on an SMB share, fails
   on its own and the job goes on, rather than pausing the job as if the server were lost.
-- Anything unexpected from an SMB server counts as a dropped connection, where tansu could close.
+- Anything unexpected from an SMB server on a connection that's up counts as a dropped
+  connection, where tansu could close.
+- Something unexpected going wrong as tansu connects to a server, neither the network nor the
+  login, says what it was, rather than that the server is out of reach after seconds of trying.
 - A damaged private key file says it can't be read, where tansu could close. A key that signs
   in only with a security key plugged in, which tansu can't use, says so.
 - An SFTP server tansu has no way of connecting to, as one that takes only very old or very new

@@ -117,6 +117,14 @@ private fun ServerProblem(
                 main = tryAgain,
                 other = editServer,
             )
+        is BrowseUiState.Problem.Unexpected ->
+            Problem(
+                icon = TansuIcons.Alert,
+                title = stringResource(R.string.server_unexpected_title, name),
+                body = stringResource(R.string.server_unexpected_body, problem.detail),
+                main = tryAgain,
+                other = editServer,
+            )
         is BrowseUiState.Problem.ShareMissing,
         is BrowseUiState.Problem.ShareUnavailable -> ShareProblem(problem, name, actions)
         is BrowseUiState.Problem.KeyChanged -> KeyChanged(problem, name, actions)

@@ -121,7 +121,8 @@ object JobWords {
             Failure.Reason.Incompatible,
             Failure.Reason.LoginRefused,
             Failure.Reason.LetInAsGuest,
-            Failure.Reason.KeyChanged -> connectionReason(reason, drawer, res)
+            Failure.Reason.KeyChanged,
+            Failure.Reason.Unexpected -> connectionReason(reason, drawer, res)
             Failure.Reason.IntoItself -> res.getString(R.string.failure_into_itself)
             Failure.Reason.Mismatch -> res.getString(R.string.failure_mismatch)
             Failure.Reason.Link -> res.getString(R.string.failure_link)
@@ -135,6 +136,7 @@ object JobWords {
                 Failure.Reason.Incompatible -> R.string.failure_incompatible
                 Failure.Reason.LetInAsGuest -> R.string.failure_guest_only
                 Failure.Reason.KeyChanged -> R.string.failure_key
+                Failure.Reason.Unexpected -> R.string.failure_unexpected
                 else -> R.string.failure_login
             },
             drawer,

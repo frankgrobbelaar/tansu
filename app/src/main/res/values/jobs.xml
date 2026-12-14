@@ -87,6 +87,7 @@
     <string name="failure_login">%1$s turned the login down. Edit the server to update it.</string>
     <string name="failure_guest_only">%1$s let this login in only as a guest. Edit the server to check the username, or to sign in as a guest.</string>
     <string name="failure_key">%1$s sent a key other than the one trusted, so tansu stopped. Open it in Browse to see why.</string>
+    <string name="failure_unexpected">Something tansu didn\'t expect went wrong connecting to %1$s. Open it in Browse to see what.</string>
     <string name="failure_into_itself">A folder can\'t go inside itself.</string>
     <string name="failure_mismatch">The copy didn\'t match, so the original was kept.</string>
     <string name="failure_link">It\'s a link to somewhere else, so tansu left it where it is.</string>

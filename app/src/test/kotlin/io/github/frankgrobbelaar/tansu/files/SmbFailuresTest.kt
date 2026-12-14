@@ -8,6 +8,7 @@ import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.session.SMB2GuestSigningRequiredException
 import io.github.frankgrobbelaar.tansu.servers.Server
 import java.io.IOException
+import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,6 +44,21 @@ class SmbFailuresTest {
             smbFailureOf(IllegalStateException("Unexpected state"), nas)
                 is FileSystemException.Unreachable
         )
+    }
+
+    @Test
+    fun `while connecting, smbj's own failure is out of reach only with the network's behind it`() {
+        val dropped = SMBRuntimeException(TransportException("Socket closed"))
+        val timedOut = SMBRuntimeException(TimeoutException("Timeout expired"))
+
+        for (failure in listOf(dropped, timedOut)) {
+            val connecting = smbFailureOf(failure, nas, connecting = true)
+            assertTrue(connecting is FileSystemException.Unreachable)
+        }
+        val tripped =
+            smbFailureOf(IllegalStateException("Unexpected state"), nas, connecting = true)
+        val detail = (tripped as FileSystemException.Unexpected).detail
+        assertEquals("IllegalStateException: Unexpected state", detail)
     }
 
     @Test

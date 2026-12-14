@@ -170,6 +170,9 @@ data class BrowseUiState(
         /** Tansu and the SFTP server have no way of connecting in common. */
         data object Incompatible : Problem
 
+        /** Connecting failed in a way nobody foresaw; [detail] says what it was. */
+        data class Unexpected(val detail: String) : Problem
+
         /** The drawer's SMB share isn't on the server; [shares] are the ones it has, if it said. */
         data class ShareMissing(val share: String, val shares: List<String> = emptyList()) : Problem
 
@@ -785,6 +788,7 @@ private fun problemOf(e: FileSystemException): BrowseUiState.Problem =
         is FileSystemException.GuestRefused -> BrowseUiState.Problem.GuestRefused
         is FileSystemException.LetInAsGuest -> BrowseUiState.Problem.LetInAsGuest
         is FileSystemException.Incompatible -> BrowseUiState.Problem.Incompatible
+        is FileSystemException.Unexpected -> BrowseUiState.Problem.Unexpected(e.detail)
         is FileSystemException.ShareMissing -> BrowseUiState.Problem.ShareMissing(e.share)
         is FileSystemException.HostKeyChanged ->
             BrowseUiState.Problem.KeyChanged(e.trusted, e.presented)
@@ -820,6 +824,7 @@ private fun BrowseUiState.Problem?.isServerWide() =
         this is BrowseUiState.Problem.GuestRefused ||
         this is BrowseUiState.Problem.LetInAsGuest ||
         this is BrowseUiState.Problem.Incompatible ||
+        this is BrowseUiState.Problem.Unexpected ||
         this is BrowseUiState.Problem.ShareMissing ||
         this is BrowseUiState.Problem.ShareUnavailable ||
         this is BrowseUiState.Problem.KeyChanged

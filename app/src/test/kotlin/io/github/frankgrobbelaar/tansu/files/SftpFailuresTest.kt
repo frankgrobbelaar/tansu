@@ -59,16 +59,18 @@ class SftpFailuresTest {
     }
 
     @Test
-    fun `sshj tripping over itself fails as I-O, never escaping as its own`() {
+    fun `sshj tripping over itself fails as I-O, never escaping as its own, and marks it lost`() {
         val trips =
             listOf(
                 IllegalStateException("Could not retrieve data for pending read request"),
                 ArrayIndexOutOfBoundsException("arraycopy: destination index -4"),
             )
         for (trip in trips) {
-            val thrown = failing(trip, AtomicBoolean())
+            val lost = AtomicBoolean()
+            val thrown = failing(trip, lost)
 
             assertFalse(thrown is StreamRefused)
+            assertTrue(lost.get())
         }
     }
 

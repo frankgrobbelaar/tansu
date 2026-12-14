@@ -34,16 +34,16 @@ A connection opens on first use, is shared by browsing and jobs, and reconnects 
 `Drawers` keeps one `FileSystem` per server, and so one connection, until the server is edited or
 removed. Library errors become a few typed errors (`FileSystemException`: `Unreachable`,
 `AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `LetInAsGuest`, `Incompatible`,
-`ShareMissing`, `HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `NameTooLong`,
-`Unreadable`), which the UI puts into words; nothing else escapes a `FileSystem`. An SSH server with
-no way of connecting in common (no key exchange, cipher or the like that both take), and an SMB
-server that turns a guest away because it signs every connection, as Windows 11's does, are said
-at once, rather than tried for ten seconds and shown as out of reach. A guest turned away for any
-other reason, as when the server's guest account is off, is `GuestRefused` too. A private key kept
-on a security key (`ssh-keygen -t ed25519-sk`) signs only with it plugged in, which sshj can't ask
-for, so it's said to be one. A login Samba lets in only as a guest or anonymously, as it does a
-name it doesn't know with `map to guest = bad user`, is `LetInAsGuest`, which says to check the
-username or sign in as a guest: a server is never saved, nor browsed, with a guest's access in
+`Unexpected`, `ShareMissing`, `HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`,
+`NameTooLong`, `Unreadable`), which the UI puts into words; nothing else escapes a `FileSystem`. An
+SSH server with no way of connecting in common (no key exchange, cipher or the like that both take),
+and an SMB server that turns a guest away because it signs every connection, as Windows 11's does,
+are said at once, rather than tried for ten seconds and shown as out of reach. A guest turned away
+for any other reason, as when the server's guest account is off, is `GuestRefused` too. A private
+key kept on a security key (`ssh-keygen -t ed25519-sk`) signs only with it plugged in, which sshj
+can't ask for, so it's said to be one. A login Samba lets in only as a guest or anonymously, as it
+does a name it doesn't know with `map to guest = bad user`, is `LetInAsGuest`, which says to check
+the username or sign in as a guest: a server is never saved, nor browsed, with a guest's access in
 place of the login typed.
 
 Servers are given time, because a NAS reached through Tailscale is often waking up: Tailscale
@@ -61,14 +61,18 @@ listing has taken 3 seconds.
 sshj (0.41.2) has a race: a request that breaks as it's sent leaves the connection half-written,
 while sshj says it's still connected until it reads the connection's end, and the next request
 trips over what was left with a runtime exception, not an I/O one. So any runtime failure of
-sshj's counts as a dropped connection, and so does an SFTP stream's failure, which marks its
-connection lost, so the next call connects anew rather than tripping. A key file sshj trips over
-reading, in whatever way, is one tansu can't open. Streams fail only with I/O exceptions, as
-streams do: the server refusing a read or write (a full disk, no access, or a disk it can't read)
-is a refusal, which fails that file at once; anything else is the connection, which jobs wait
-out. smbj's failures are told apart the same way: any runtime failure of its own is a dropped
-connection, and a stream the server turns down (a full share, a lock or a disk error) is refused,
-while one whose session the server ended is tried again on a new one.
+sshj's on a connection that's up counts as a dropped connection, and so does an SFTP stream's
+failure, runtime or I/O, which marks its connection lost, so the next call connects anew rather
+than tripping. A key file sshj trips over reading, in whatever way, is one tansu can't open.
+Streams fail only with I/O exceptions, as streams do: the server refusing a read or write (a full
+disk, no access, or a disk it can't read) is a refusal, which fails that file at once; anything
+else is the connection, which jobs wait out. smbj's failures are told apart the same way: any
+runtime failure of its own on a session that's up is a dropped connection, and a stream the server
+turns down (a full share, a lock or a disk error) is refused, while one whose session the server
+ended is tried again on a new one. While connecting and signing in, a runtime failure is a dropped
+connection only with an I/O failure or a timeout behind it, as when smbj wraps a broken connection
+in its own; anything else is `Unexpected`, which isn't tried again, and which the form and Browse
+show with what it was.
 
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server

@@ -10,6 +10,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -220,6 +221,16 @@ sealed class FileSystemException(message: String, cause: Throwable? = null) :
     class Incompatible(val host: String, cause: Throwable? = null) :
         FileSystemException("Nothing in common to connect to $host with", cause)
 
+    /**
+     * Connecting to [host] failed in a way nobody foresaw, neither the network nor a refusal, as
+     * when smbj or sshj trips over something. Trying again at once won't help; [detail] says what
+     * it was, for whoever looks into it.
+     */
+    class Unexpected(val host: String, cause: Throwable) :
+        FileSystemException("Connecting to $host failed unexpectedly", cause) {
+        val detail: String = detailOf(cause)
+    }
+
     /** The name is longer than the file system takes: on the phone, more than 255 bytes. */
     class NameTooLong(path: String) : FileSystemException("Name too long: $path")
 
@@ -239,6 +250,27 @@ internal const val CONNECT_TIMEOUT_MILLIS = 20_000
 
 /** How long a server has to answer each call: a NAS whose disks were asleep takes a while. */
 internal const val ANSWER_TIMEOUT_MILLIS = 30_000
+
+/** What [e] was, in a line: its kind, and what it says. */
+internal fun detailOf(e: Throwable): String =
+    listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": ")
+
+/**
+ * What a library's own failure [e], not the server answering no, means for [host]. On a connection
+ * that's up, it's the connection breaking under it. While [connecting], only one with the network's
+ * failure behind it is, as when smbj wraps a broken connection in its own; anything else is
+ * [FileSystemException.Unexpected], which trying again won't help.
+ */
+internal fun runtimeFailureOf(
+    e: RuntimeException,
+    host: String,
+    connecting: Boolean,
+): FileSystemException {
+    val network =
+        generateSequence(e.cause) { it.cause }.any { it is IOException || it is TimeoutException }
+    return if (connecting && !network) FileSystemException.Unexpected(host, e)
+    else FileSystemException.Unreachable(host, e)
+}
 
 /** What [cause], or what's behind it, says about why a server couldn't be reached. */
 private fun whyOf(cause: Throwable?): FileSystemException.Unreachable.Why =

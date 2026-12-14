@@ -370,7 +370,7 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `a server that turns guests away, or lets a login in only as one, says so, with a dot`() =
+    fun `a server that won't take the connection, for a reason of its own, says so, with a dot`() =
         runTest {
             drawers.value = listOf(phone, nas)
             val browse = viewModel()
@@ -379,6 +379,8 @@ class BrowseViewModelTest {
                     FileSystemException.GuestRefused("nas") to BrowseUiState.Problem.GuestRefused,
                     FileSystemException.LetInAsGuest("nas") to BrowseUiState.Problem.LetInAsGuest,
                     FileSystemException.Incompatible("nas") to BrowseUiState.Problem.Incompatible,
+                    FileSystemException.Unexpected("nas", IllegalStateException("Tripped")) to
+                        BrowseUiState.Problem.Unexpected("IllegalStateException: Tripped"),
                 )
             browse.state.test {
                 browse.select("nas")

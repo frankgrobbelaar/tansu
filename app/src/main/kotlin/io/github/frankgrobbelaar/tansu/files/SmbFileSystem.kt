@@ -212,7 +212,7 @@ class SmbFileSystem(
         val session = signIn(client)
         var connected = false
         try {
-            val share = mapErrors("") { openShare(session) }
+            val share = mapErrors("", connecting = true) { openShare(session) }
             connected = true
             return Session(session.connection, share)
         } finally {
@@ -223,14 +223,15 @@ class SmbFileSystem(
     /** A connection to the server from [client], signed in. It's ended if signing in fails. */
     private suspend fun signIn(client: SMBClient): SmbSession {
         val secret = secretOf(secrets, server)
-        val connection = mapErrors("") { client.connect(server.host, server.port) }
+        val connection =
+            mapErrors("", connecting = true) { client.connect(server.host, server.port) }
         var signedIn = false
         try {
             val login =
                 if (server.signIn == Server.SignIn.Guest) AuthenticationContext.guest()
                 else AuthenticationContext(server.username, secret.password.toCharArray(), null)
             val session =
-                mapErrors("") {
+                mapErrors("", connecting = true) {
                     try {
                         connection.authenticate(login)
                     } catch (e: SMBApiException) {
@@ -286,8 +287,11 @@ class SmbFileSystem(
             else FileSystemException.Unreadable(IPC, e)
         }
 
-    /** Turns smbj's and the network's failures into the ones the UI explains. */
-    private inline fun <T> mapErrors(path: String, block: () -> T): T =
+    /**
+     * Turns smbj's and the network's failures into the ones the UI explains, as they mean one call
+     * on a session that's up, or while [connecting].
+     */
+    private inline fun <T> mapErrors(path: String, connecting: Boolean = false, block: () -> T): T =
         try {
             block()
         } catch (e: SMBApiException) {
@@ -304,7 +308,7 @@ class SmbFileSystem(
             }
         } catch (expected: RuntimeException) {
             // smbj's own failures, of whatever kind, not the server answering no.
-            throw smbFailureOf(expected, server)
+            throw smbFailureOf(expected, server, connecting)
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         }
@@ -477,14 +481,19 @@ internal inline fun <T> smbIo(path: String, block: () -> T): T =
 internal fun smbFolderIdOf(fileId: Long): String? = fileId.takeIf { it != 0L }?.toString()
 
 /**
- * What smbj's own failure [e], not the server answering no, means for [server]. A server that signs
- * every connection, as Windows 11's does, can't take a guest: one that came as a guest is turned
- * away, and a login it let in only as one says so. Anything else is a dropped connection, a request
- * that timed out, or smbj tripping over what one left.
+ * What smbj's own failure [e], not the server answering no, means for [server], on a session that's
+ * up or while [connecting]. A server that signs every connection, as Windows 11's does, can't take
+ * a guest: one that came as a guest is turned away, and a login it let in only as one says so.
+ * Anything else is as [runtimeFailureOf] has it: a dropped connection, a request that timed out, or
+ * smbj tripping over what one left.
  */
-internal fun smbFailureOf(e: RuntimeException, server: Server): FileSystemException =
+internal fun smbFailureOf(
+    e: RuntimeException,
+    server: Server,
+    connecting: Boolean = false,
+): FileSystemException =
     when {
-        e !is SMB2GuestSigningRequiredException -> FileSystemException.Unreachable(server.host, e)
+        e !is SMB2GuestSigningRequiredException -> runtimeFailureOf(e, server.host, connecting)
         server.signIn == Server.SignIn.Guest -> FileSystemException.GuestRefused(server.host, e)
         else -> FileSystemException.LetInAsGuest(server.host, e)
     }

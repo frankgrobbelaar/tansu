@@ -117,7 +117,7 @@ class ServerFormViewModelTest {
         }
 
     @Test
-    fun `a key, a login, a guest or a server tansu can't use is said to be one, not out of reach`() =
+    fun `what goes wrong connecting, but for the network, is said for what it is, not out of reach`() =
         runTest {
             val form = form(Server.Kind.Smb)
             form.fillSmb()
@@ -132,6 +132,8 @@ class ServerFormViewModelTest {
                     FileSystemException.AuthFailed("nas") to ServerFormUiState.Failure.LoginRefused,
                     FileSystemException.Incompatible("nas") to
                         ServerFormUiState.Failure.Incompatible,
+                    FileSystemException.Unexpected("nas", IllegalStateException("Tripped")) to
+                        ServerFormUiState.Failure.Unexpected("IllegalStateException: Tripped"),
                 )
             for ((refusal, failure) in failures) {
                 answer = { throw refusal }

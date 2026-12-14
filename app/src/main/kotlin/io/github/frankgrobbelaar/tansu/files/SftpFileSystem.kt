@@ -196,7 +196,7 @@ class SftpFileSystem(
             }
         var connected = false
         try {
-            mapErrors("") {
+            mapErrors("", connecting = true) {
                 try {
                     client.connect(server.host, server.port)
                 } catch (e: IOException) {
@@ -206,7 +206,7 @@ class SftpFileSystem(
                 signIn(client, secret)
             }
             val sftp =
-                mapErrors("") {
+                mapErrors("", connecting = true) {
                     client.newSFTPClient().apply { sftpEngine.timeoutMs = ANSWER_TIMEOUT_MILLIS }
                 }
             connected = true
@@ -247,8 +247,11 @@ class SftpFileSystem(
         return key
     }
 
-    /** Turns sshj's and the network's failures into the ones the UI explains. */
-    private inline fun <T> mapErrors(path: String, block: () -> T): T =
+    /**
+     * Turns sshj's and the network's failures into the ones the UI explains, as they mean one call
+     * on a connection that's up, or while [connecting].
+     */
+    private inline fun <T> mapErrors(path: String, connecting: Boolean = false, block: () -> T): T =
         try {
             block()
         } catch (e: UserAuthException) {
@@ -270,9 +273,10 @@ class SftpFileSystem(
         } catch (e: IOException) {
             throw FileSystemException.Unreachable(server.host, e)
         } catch (expected: RuntimeException) {
-            // sshj's own failures, not the server answering no: a broken connection, as when a
-            // request trips over one that broke as it was sent, which sshj leaves half-written.
-            throw FileSystemException.Unreachable(server.host, expected)
+            // sshj's own failures, not the server answering no: on a connection that's up, a broken
+            // one, as when a request trips over one that broke as it was sent, which sshj leaves
+            // half-written.
+            throw runtimeFailureOf(expected, server.host, connecting)
         }
 
     /** An entry for [info]. A link shows as what it points to, so that's looked up. */
@@ -436,7 +440,8 @@ private class SftpOutput(
  * Runs sshj [block] on the file at [path], turning its failures into the ones streams promise. The
  * server refusing, as with a full disk, is a [StreamRefused], so it isn't waited out like a dropped
  * connection. Any other failure of sshj's is the connection's, to try again on a new one: it's
- * marked [lost], so it isn't used again. sshj tripping over its own state is an I/O failure too.
+ * marked [lost], so it isn't used again. sshj tripping over its own state is an I/O failure too,
+ * and the connection's lost with it.
  */
 internal inline fun <T> sftpIo(path: String, lost: AtomicBoolean, block: () -> T): T =
     try {
@@ -451,7 +456,8 @@ internal inline fun <T> sftpIo(path: String, lost: AtomicBoolean, block: () -> T
         throw e
     } catch (expected: RuntimeException) {
         // As when a read loses track of what it asked for, or a request trips over one that broke
-        // as it was sent: the connection is marked lost already, if it was.
+        // as it was sent: what sshj left half-done makes the connection no good for the next call.
+        lost.set(true)
         throw IOException(expected)
     }
 
