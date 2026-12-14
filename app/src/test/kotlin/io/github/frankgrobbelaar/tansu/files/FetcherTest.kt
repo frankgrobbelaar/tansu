@@ -61,6 +61,25 @@ class FetcherTest {
         }
     }
 
+    @Test
+    fun `a read the server turns down says why`() {
+        nas.file("/Photos/IMG_1.jpg", "one")
+        val entry = runBlocking { checkNotNull(nas.stat("/Photos/IMG_1.jpg")) }
+        // As an SMB file this login may list, but not read.
+        val refusing =
+            object : FileSystem by nas {
+                override suspend fun read(path: String, offset: Long): InputStream =
+                    object : InputStream() {
+                        override fun read(): Int =
+                            throw StreamRefused(FileSystemException.AccessDenied(path))
+                    }
+            }
+
+        assertThrows(FileSystemException.AccessDenied::class.java) {
+            runBlocking { Fetcher(folder.root).fetch(refusing, listOf(entry)) {} }
+        }
+    }
+
     private companion object {
         const val NAME_BYTES = 255
     }

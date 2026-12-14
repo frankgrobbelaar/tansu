@@ -44,6 +44,9 @@ class Fetcher(private val cache: File, private val io: CoroutineDispatcher = Dis
                             }
                         }
                     }
+                } catch (e: StreamRefused) {
+                    // The server said no, as to a file this login can't read: say why.
+                    throw e.refusal
                 } catch (e: IOException) {
                     // Opening the copy and closing either side included, as a connection that
                     // drops as its file closes does.
