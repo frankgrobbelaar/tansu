@@ -1,6 +1,7 @@
 package io.github.frankgrobbelaar.tansu.files
 
 import java.io.File
+import java.io.IOException
 import kotlin.io.invariantSeparatorsPath
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,6 +35,17 @@ class LocalFileSystemTest {
         assertEquals(5L, listedNotes.size)
         assertEquals(1_700_000_000_000, listedNotes.modified)
         assertNull(listedNotes.childCount)
+    }
+
+    @Test
+    fun `a name too long for the phone, or a full phone, is said as one`() {
+        // As java.nio words ENAMETOOLONG and ENOSPC on Android, which has no type for either.
+        val tooLong = java.nio.file.FileSystemException("/a", "/b", "File name too long")
+        val full = IOException("write failed: ENOSPC (No space left on device)")
+
+        assertTrue(localFailureOf(tooLong, "/b") is FileSystemException.NameTooLong)
+        assertTrue(localFailureOf(full, "/b") is FileSystemException.NoSpace)
+        assertTrue(localFailureOf(IOException("I/O error"), "/b") is FileSystemException.Unreadable)
     }
 
     @Test

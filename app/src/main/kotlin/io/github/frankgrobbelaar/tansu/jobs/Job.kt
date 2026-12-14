@@ -199,10 +199,12 @@ data class Failure(
         /** The copy's size didn't match, so the original was kept. */
         Mismatch,
         /** A link inside a folder points somewhere else entirely, so it's left where it is. */
-        Link;
+        Link,
+        /** The name is longer than where it's going takes, and a file manager doesn't rename. */
+        NameTooLong;
 
         /** Whether trying again could go differently. */
         val retryable: Boolean
-            get() = this != IntoItself && this != Link
+            get() = this != IntoItself && this != Link && this != NameTooLong
     }
 }

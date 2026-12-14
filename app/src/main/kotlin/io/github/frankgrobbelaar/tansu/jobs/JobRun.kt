@@ -977,6 +977,7 @@ internal fun reasonOf(e: FileSystemException): Failure.Reason =
         is FileSystemException.AccessDenied -> Failure.Reason.AccessDenied
         is FileSystemException.NoSpace -> Failure.Reason.NoSpace
         is FileSystemException.Exists -> Failure.Reason.Exists
+        is FileSystemException.NameTooLong -> Failure.Reason.NameTooLong
         is FileSystemException.Unreadable -> Failure.Reason.Unreadable
         is FileSystemException.Unreachable -> Failure.Reason.Unreachable
         is FileSystemException.Incompatible -> Failure.Reason.Incompatible

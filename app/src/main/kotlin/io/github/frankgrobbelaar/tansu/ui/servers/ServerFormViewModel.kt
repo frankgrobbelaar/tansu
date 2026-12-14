@@ -458,7 +458,8 @@ private fun ServerFormUiState.withRefusal(
             filling.copy(failure = ServerFormUiState.Failure.FolderMissing)
         is FileSystemException.Unreadable,
         is FileSystemException.Exists,
-        is FileSystemException.NoSpace ->
+        is FileSystemException.NoSpace,
+        is FileSystemException.NameTooLong ->
             filling.copy(failure = ServerFormUiState.Failure.Unreadable)
         is FileSystemException.SecurityKeyNeeded ->
             filling.copy(failure = ServerFormUiState.Failure.SecurityKey)

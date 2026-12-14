@@ -5,6 +5,7 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.nameOf
+import io.github.frankgrobbelaar.tansu.files.parentOf
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CompletableDeferred
@@ -409,6 +410,30 @@ class JobsTest : JobsFixture() {
         assertFalse(phone.exists("/DCIM/Camera/Trip"))
         assertTrue(phone.writes.isEmpty())
     }
+
+    @Test
+    fun `a file whose name is too long for the phone fails, saying so, and the rest go on`() =
+        runTest {
+            // A Japanese name a Windows share takes: 104 characters, but 304 bytes.
+            val long = "写".repeat(100) + ".jpg"
+            nas.file("/Photos/$long", "long").file("/Photos/IMG_4.jpg", "four")
+            val jobs = jobs()
+            val picks = listOf(long, "IMG_4.jpg").map { entry(nas, "/Photos/$it") }
+
+            val id = jobs.copy(picks, photos, camera, emptyMap())
+            advanceUntilIdle()
+
+            val failure = jobs.job(id).failures.single()
+            assertEquals(long, failure.name)
+            assertEquals(Failure.Reason.NameTooLong, failure.reason)
+            assertFalse(jobs.job(id).canRetry)
+            assertEquals("four", phone.text("/DCIM/Camera/IMG_4.jpg"))
+            // Not kept under another name, nor its hidden half left behind.
+            assertEquals(
+                setOf("IMG_1.jpg", "IMG_2.jpg", "IMG_4.jpg", "Trip"),
+                phone.paths().filter { parentOf(it) == "/DCIM/Camera" }.map(::nameOf).toSet(),
+            )
+        }
 
     @Test
     fun `deleting a link leaves what it points to`() = runTest {

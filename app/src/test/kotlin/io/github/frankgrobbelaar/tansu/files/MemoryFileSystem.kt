@@ -218,9 +218,9 @@ class MemoryFileSystem(
         if (lostAnswers.remove(path)) throw FileSystemException.Unreachable("lost the answer")
     }
 
-    /** Names are at most 255 long, as on the phone. */
+    /** Names take at most 255 bytes, as on the phone. */
     private fun fits(path: String) {
-        if (nameOf(path).length > MAX_NAME) throw FileSystemException.Unreadable(path)
+        if (nameOf(path).toByteArray().size > MAX_NAME) throw FileSystemException.NameTooLong(path)
     }
 
     /** Where [path] really is, through any link on the way. */

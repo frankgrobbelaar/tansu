@@ -34,8 +34,8 @@ A connection opens on first use, is shared by browsing and jobs, and reconnects 
 `Drawers` keeps one `FileSystem` per server, and so one connection, until the server is edited or
 removed. Library errors become a few typed errors (`FileSystemException`: `Unreachable`,
 `AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `Incompatible`, `ShareMissing`,
-`HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `Unreadable`), which the UI puts
-into words; nothing else escapes a `FileSystem`. An SSH server with no way of connecting in
+`HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `NameTooLong`, `Unreadable`), which
+the UI puts into words; nothing else escapes a `FileSystem`. An SSH server with no way of connecting in
 common (no key exchange, cipher or the like that both take), and an SMB server that turns a guest
 away because it signs every connection, as Windows 11's does, are said at once, rather than tried
 for ten seconds and shown as out of reach. A private key kept on a security key
@@ -182,6 +182,10 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.
 - Saving shared files can't be retried: the other app only lends them while it shares them.
+- A name longer than where it's going takes fails that file, saying so: a name on the phone takes
+  255 bytes, and a Windows share takes 255 characters, which in Japanese, say, are three bytes
+  each. A file manager doesn't rename the user's files, and trying again won't help. The phone
+  says so only in words, "File name too long", as it says a full disk.
 - A job knows the files in each folder picked for it, as its run found them, so its detail can
   open a folder to show them, each with where it stands; one moved within a drawer goes whole.
 - Progress is a `StateFlow` read by the Browse card, the Transfers tab and the notification (which
@@ -225,7 +229,10 @@ Pictures go through Coil and videos through Media3, both reading straight from t
 server files stream without downloading first: Coil through `DrawerImage` and its fetcher, Media3
 through `DrawerDataSource`, which opens each read at the position Media3 asks for, so seeking skips
 what it passes. PDFs open with Android's `PdfRenderer`, from the cache for server files. Other files
-open in another app through a `FileProvider` URI, after server files are fetched to the cache.
+open in another app through a `FileProvider` URI, after server files are fetched to the cache. A
+fetched file is named as its file is, cut to the 255 bytes a name on the phone takes if need be,
+keeping its extension so the right app opens it: the copy is only lent to the other app. Each
+goes in a folder of its own, as two names cut to fit can come out the same.
 
 The viewers are screens of their own (`ui/viewer`), pushed on the place's history like any task.
 

@@ -195,6 +195,9 @@ sealed class FileSystemException(message: String, cause: Throwable? = null) :
     class Incompatible(val host: String, cause: Throwable? = null) :
         FileSystemException("Nothing in common to connect to $host with", cause)
 
+    /** The name is longer than the file system takes: on the phone, more than 255 bytes. */
+    class NameTooLong(path: String) : FileSystemException("Name too long: $path")
+
     /** The SMB share named for this drawer isn't on the server. */
     class ShareMissing(val share: String) : FileSystemException("No share called $share")
 

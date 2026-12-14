@@ -124,6 +124,7 @@ object JobWords {
             Failure.Reason.IntoItself -> res.getString(R.string.failure_into_itself)
             Failure.Reason.Mismatch -> res.getString(R.string.failure_mismatch)
             Failure.Reason.Link -> res.getString(R.string.failure_link)
+            Failure.Reason.NameTooLong -> res.getString(R.string.failure_name_too_long, drawer)
         }
 
     private const val MINUTE = 60L

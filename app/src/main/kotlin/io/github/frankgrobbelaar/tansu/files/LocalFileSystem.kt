@@ -148,8 +148,7 @@ class LocalFileSystem(private val io: CoroutineDispatcher = Dispatchers.IO) : Fi
         } catch (e: DirectoryNotEmptyException) {
             throw FileSystemException.Unreadable(path, e)
         } catch (e: IOException) {
-            throw if (e.message?.contains(NO_SPACE) == true) FileSystemException.NoSpace(path)
-            else FileSystemException.Unreadable(path, e)
+            throw localFailureOf(e, path)
         } catch (e: DirectoryIteratorException) {
             throw FileSystemException.Unreadable(path, e)
         }
@@ -177,9 +176,24 @@ class LocalFileSystem(private val io: CoroutineDispatcher = Dispatchers.IO) : Fi
             }
         }
     }
+}
 
-    private companion object {
-        /** How Linux words ENOSPC. */
-        const val NO_SPACE = "No space left"
+/** How Linux words ENOSPC. */
+private const val NO_SPACE = "No space left"
+
+/** How Linux words ENAMETOOLONG. */
+private const val NAME_TOO_LONG = "File name too long"
+
+/**
+ * What `java.nio`'s failure [e] at [path] means, for the failures it says only in words: a full
+ * phone, or a name longer than the phone takes, as one from a server can be. Anything else is a
+ * file that couldn't be read or written.
+ */
+internal fun localFailureOf(e: IOException, path: String): FileSystemException {
+    val words = e.message.orEmpty()
+    return when {
+        NO_SPACE in words -> FileSystemException.NoSpace(path)
+        NAME_TOO_LONG in words -> FileSystemException.NameTooLong(path)
+        else -> FileSystemException.Unreadable(path, e)
     }
 }

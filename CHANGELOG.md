@@ -29,6 +29,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - Copying or deleting a folder on a Samba share with a link back up inside it, which Samba shows
   as an ordinary folder, no longer goes round and round: the link is left where it is, or deleted
   on its own.
+- A file whose name is too long for the phone, as a long Japanese name from a Windows share can
+  be, fails saying so, where it said it couldn't be read or written. Tansu doesn't rename it.
+- Opening or sharing a server file whose name is too long for the phone works: the copy lent to
+  the other app gets a shorter name, keeping its extension, where tansu could close. A connection
+  that drops just as a fetched file finishes no longer closes tansu either.
 - Files copied or opened from an SFTP server come down once: tansu asked for up to 4 MB more of
   each than it needed, so a folder of photos sent nearly twice the data.
 
