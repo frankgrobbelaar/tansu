@@ -347,6 +347,7 @@ private class SftpInput(
     /** sshj's stream, made at the first read, which says how many pieces to keep in flight. */
     private var ahead: InputStream? = null
     private val one = ByteArray(1)
+    private var closed = false
 
     override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and BYTE
 
@@ -369,6 +370,9 @@ private class SftpInput(
     override fun available(): Int = ahead?.let { io { it.available() } } ?: 0
 
     override fun close() {
+        // Closed again, the file's handle would be the server's to refuse.
+        if (closed) return
+        closed = true
         try {
             ahead?.let { io { it.close() } }
         } finally {

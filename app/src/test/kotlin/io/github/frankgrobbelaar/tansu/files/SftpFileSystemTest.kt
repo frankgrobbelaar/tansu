@@ -154,6 +154,17 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a file read can be closed twice, as any stream can`() {
+        sftp().use { files ->
+            val notes = runBlocking { files.read("/notes.txt") }
+            assertEquals('h'.code, notes.read())
+
+            notes.close()
+            notes.close()
+        }
+    }
+
+    @Test
     fun `a server seen for the first time is refused, showing its key`() {
         sftp(pinned = null).use { files ->
             val refused = refusal<FileSystemException.HostKeyUnknown>(files)
