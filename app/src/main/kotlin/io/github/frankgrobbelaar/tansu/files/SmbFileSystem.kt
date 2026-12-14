@@ -477,8 +477,15 @@ internal inline fun <T> smbIo(path: String, block: () -> T): T =
         throw IOException(expected)
     }
 
-/** A folder's id from its SMB file id, unless the server gives none, as Samba can for a Mac. */
-internal fun smbFolderIdOf(fileId: Long): String? = fileId.takeIf { it != 0L }?.toString()
+/**
+ * A folder's id from its SMB file id, unless the server gives none: 0, as Samba can for a Mac, or
+ * all ones, the id that isn't one, as ReFS can give.
+ */
+internal fun smbFolderIdOf(fileId: Long): String? =
+    fileId.takeIf { it != 0L && it != NO_FILE_ID }?.toString()
+
+/** The file id that isn't one: all ones. */
+private const val NO_FILE_ID = -1L
 
 /**
  * What smbj's own failure [e], not the server answering no, means for [server], on a session that's

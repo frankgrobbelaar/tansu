@@ -81,6 +81,7 @@ class SmbFailuresTest {
     fun `a folder is known by its file id, unless the server gives none`() {
         assertEquals("281474976710677", smbFolderIdOf(281_474_976_710_677L))
         assertNull(smbFolderIdOf(0))
+        assertNull(smbFolderIdOf(-1))
     }
 
     @Test
