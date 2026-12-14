@@ -5,6 +5,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-14
+
+Deleting on Samba no longer follows a link back up; servers say why they can't connect, SFTP
+files come down once, and a name too long for the phone says so before it's copied.
+
 - Typing in a server's details no longer pushes the form up under the status bar: the form makes
   room for the keyboard instead.
 - When an SFTP server's connection breaks just as tansu sends something, as when the phone moves
