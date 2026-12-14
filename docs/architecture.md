@@ -303,7 +303,9 @@ Adding a server checks it first: a throwaway connection lists the starting folde
 as typed, and only then is anything saved. An SFTP server seen for the first time is refused with
 its key, which the user checks and trusts; the check then runs again with the key pinned. Editing
 keeps the pinned key unless the host or port changes. A check that fails in a way nobody foresaw,
-a library's bug say, goes back to the fields, saying what it was, rather than closing tansu.
+a library's bug say, goes back to the fields, saying what it was, rather than closing tansu. A
+check can't be stopped part-way, so one cancelled, or begun again, may still end later: only the
+check under way changes the form.
 
 Android 17 keeps apps off the local network until the user allows it (`ACCESS_LOCAL_NETWORK`, a
 runtime permission). Tansu asks when a server is first connected, and Browse explains it if a

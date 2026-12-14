@@ -369,4 +369,41 @@ class ServerFormViewModelTest {
 
         assertEquals(ServerFormUiState.Step.Filling, form.state.value.step)
     }
+
+    @Test
+    fun `a check given up on that fails unforeseen can't change the form, nor the next check`() =
+        runTest {
+            val gates = listOf(CompletableDeferred<Unit>(), CompletableDeferred())
+            var begun = 0
+            val stubborn = ServerCheck { _, _ ->
+                val gate = gates[begun++]
+                withContext(NonCancellable) {
+                    gate.await()
+                    throw IllegalStateException("Not a number")
+                }
+            }
+            val form =
+                ServerFormViewModel(
+                    Server.Kind.Smb,
+                    null,
+                    servers,
+                    stubborn,
+                    shares,
+                    SavedStateHandle(),
+                )
+            form.fillSmb()
+
+            form.connect()
+            form.connect()
+            gates[0].complete(Unit)
+
+            assertEquals(ServerFormUiState.Step.Connecting, form.state.value.step)
+            assertNull(form.state.value.failure)
+
+            form.cancel()
+            gates[1].complete(Unit)
+
+            assertEquals(ServerFormUiState.Step.Filling, form.state.value.step)
+            assertNull(form.state.value.failure)
+        }
 }

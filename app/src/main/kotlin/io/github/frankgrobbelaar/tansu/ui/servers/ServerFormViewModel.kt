@@ -162,16 +162,20 @@ class ServerFormViewModel(
     private var pinned: Pinned? = null
     private var connecting: Job? = null
 
+    /** How many checks were begun or stopped: only the one under way may change the form. */
+    private var checks = 0
+
     /**
-     * A check that fails in a way nobody foresaw, a library's bug say, goes back to the fields,
-     * saying what it was, rather than closing tansu.
+     * Check [number] failing in a way nobody foresaw, a library's bug say, goes back to the fields,
+     * saying what it was, rather than closing tansu. A check can't be stopped part-way, so one
+     * stopped or begun again meanwhile may still fail later: then it has nothing to say.
      */
-    private val unforeseen = CoroutineExceptionHandler { _, e ->
-        val what = detailOf(e)
+    private fun unforeseen(number: Int) = CoroutineExceptionHandler { _, e ->
+        if (number != checks) return@CoroutineExceptionHandler
         _state.update {
             it.copy(
                 step = ServerFormUiState.Step.Filling,
-                failure = ServerFormUiState.Failure.Unexpected(what),
+                failure = ServerFormUiState.Failure.Unexpected(detailOf(e)),
             )
         }
     }
@@ -210,8 +214,9 @@ class ServerFormViewModel(
         val server = serverOf(form)
         val secret = secretOf(form)
         connecting?.cancel()
+        val number = ++checks
         connecting =
-            viewModelScope.launch(unforeseen) {
+            viewModelScope.launch(unforeseen(number)) {
                 _state.update { it.copy(step = ServerFormUiState.Step.Connecting, failure = null) }
                 try {
                     check.check(server, secret)
@@ -247,6 +252,7 @@ class ServerFormViewModel(
     /** Stops connecting, or turns down the key, and goes back to the fields. */
     fun cancel() {
         connecting?.cancel()
+        checks++
         _state.update { it.copy(step = ServerFormUiState.Step.Filling) }
     }
 
