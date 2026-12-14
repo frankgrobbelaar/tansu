@@ -33,7 +33,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   ordinary folder, so deleting the folder that holds it empties the folder it points to, as in
   0.5.0.
 - A file whose name is too long for the phone, as a long Japanese name from a Windows share can
-  be, fails saying so, where it said it couldn't be read or written. Tansu doesn't rename it.
+  be, fails saying so before it's copied, where it said it couldn't be read or written once it
+  had all come down. Tansu doesn't rename it.
 - Opening or sharing a server file whose name is too long for the phone works: the copy lent to
   the other app gets a shorter name, keeping its extension, where tansu could close. A connection
   that drops just as a fetched file finishes no longer closes tansu either.

@@ -411,28 +411,48 @@ class JobsTest : JobsFixture() {
     }
 
     @Test
-    fun `a file whose name is too long for the phone fails, saying so, and the rest go on`() =
+    fun `a file whose name is too long for the phone fails at once, saying so, and the rest go on`() =
         runTest {
-            // A Japanese name a Windows share takes: 104 characters, but 304 bytes.
-            val long = "写".repeat(100) + ".jpg"
-            nas.file("/Photos/$long", "long").file("/Photos/IMG_4.jpg", "four")
+            nas.file("/Photos/$LONG", "long").file("/Photos/IMG_4.jpg", "four")
             val jobs = jobs()
-            val picks = listOf(long, "IMG_4.jpg").map { entry(nas, "/Photos/$it") }
+            val picks = listOf(LONG, "IMG_4.jpg").map { entry(nas, "/Photos/$it") }
 
             val id = jobs.copy(picks, photos, camera, emptyMap())
             advanceUntilIdle()
 
             val failure = jobs.job(id).failures.single()
-            assertEquals(long, failure.name)
+            assertEquals(LONG, failure.name)
             assertEquals(Failure.Reason.NameTooLong, failure.reason)
             assertFalse(jobs.job(id).canRetry)
             assertEquals("four", phone.text("/DCIM/Camera/IMG_4.jpg"))
-            // Not kept under another name, nor its hidden half left behind.
-            assertEquals(
-                setOf("IMG_1.jpg", "IMG_2.jpg", "IMG_4.jpg", "Trip"),
-                phone.paths().filter { parentOf(it) == "/DCIM/Camera" }.map(::nameOf).toSet(),
-            )
+            // Only the other file came down: the long one wasn't read at all.
+            assertEquals(listOf(0L), nas.readOffsets)
+            // Not kept under another name either.
+            assertEquals(setOf("IMG_1.jpg", "IMG_2.jpg", "IMG_4.jpg", "Trip"), inCamera())
         }
+
+    @Test
+    fun `a name too long where that can't be told ahead fails as it's given, leaving nothing`() =
+        runTest {
+            nas.file("/Photos/$LONG", "long")
+            val blind =
+                object : FileSystem by phone {
+                    override suspend fun nameLimit(folder: String): Int? = null
+                }
+            drawers.value =
+                drawers.value.map { if (it.id == "phone") it.copy(fileSystem = blind) else it }
+            val jobs = jobs()
+
+            val id = jobs.copy(listOf(entry(nas, "/Photos/$LONG")), photos, camera, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(Failure.Reason.NameTooLong, jobs.job(id).failures.single().reason)
+            // Nor its hidden half left behind.
+            assertEquals(setOf("IMG_1.jpg", "IMG_2.jpg", "Trip"), inCamera())
+        }
+
+    private fun inCamera() =
+        phone.paths().filter { parentOf(it) == "/DCIM/Camera" }.map(::nameOf).toSet()
 
     @Test
     fun `deleting a link leaves what it points to`() = runTest {
@@ -522,5 +542,8 @@ class JobsTest : JobsFixture() {
 
     private companion object {
         const val MINUTES_IN = 3 * 60_000L
+
+        /** A Japanese name a Windows share takes: 104 characters, but 304 bytes. */
+        val LONG = "写".repeat(100) + ".jpg"
     }
 }

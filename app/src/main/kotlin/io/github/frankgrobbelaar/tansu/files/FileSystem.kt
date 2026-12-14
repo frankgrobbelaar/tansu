@@ -55,6 +55,12 @@ interface FileSystem {
 
     /** Deletes the file, the empty folder or the link at [path]; a link's target stays. */
     suspend fun delete(path: String)
+
+    /**
+     * The most bytes a name in [folder] takes, in UTF-8, when the file system says; when it
+     * doesn't, a name that's too long fails only as it's given.
+     */
+    suspend fun nameLimit(folder: String): Int? = null
 }
 
 /** A file or folder as Browse shows it. */

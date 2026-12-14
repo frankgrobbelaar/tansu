@@ -557,16 +557,6 @@ internal class JobRun(
         state = state.copy(partial = null, partialOf = null, partialAs = null)
     }
 
-    /** Runs [block] against where the files come from; a refusal there is said as such. */
-    private suspend fun <T> atSource(block: suspend () -> T): T =
-        try {
-            block()
-        } catch (e: FileSystemException) {
-            // A server that stops answering is waited out the same on either side.
-            if (e is FileSystemException.Unreachable) throw e
-            throw FileFailed(reasonOf(e), atSource = true)
-        }
-
     /**
      * Writes [step]'s file under this job's hidden name beside where it goes, checks it's all
      * there, then gives it its name. Says where it went.
@@ -579,6 +569,7 @@ internal class JobRun(
             return if (target.files.stat(hidden) == null) landed(landing)
             else name(step, hidden, target)
         }
+        target.files.checkFits(step.path)
         val start = carryOnFrom(step, hidden, target)
         // Known before it's opened, so a stop while it opens still knows what to remove; and the
         // file as it is now, to carry on with later only while it stays so.
@@ -862,6 +853,25 @@ private class Meter {
         lastReport = now
         return true
     }
+}
+
+/** Runs [block] against where the files come from; a refusal there is said as such. */
+private suspend fun <T> atSource(block: suspend () -> T): T =
+    try {
+        block()
+    } catch (e: FileSystemException) {
+        // A server that stops answering is waited out the same on either side.
+        if (e is FileSystemException.Unreachable) throw e
+        throw FileFailed(reasonOf(e), atSource = true)
+    }
+
+/**
+ * Fails [path] at once if its name is longer than its folder takes, as a Japanese name from a
+ * Windows share can be for the phone, rather than once the whole file has come across.
+ */
+private suspend fun FileSystem.checkFits(path: String) {
+    val limit = nameLimit(parentOf(path)) ?: return
+    if (nameOf(path).toByteArray().size > limit) throw FileSystemException.NameTooLong(path)
 }
 
 /**

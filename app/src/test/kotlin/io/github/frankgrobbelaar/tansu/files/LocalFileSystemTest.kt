@@ -18,6 +18,15 @@ class LocalFileSystemTest {
     private val files = LocalFileSystem()
 
     @Test
+    fun `a folder takes names as long as statvfs says`() = runTest {
+        val asked = mutableListOf<String>()
+        val files = LocalFileSystem(namemax = { folder -> 255L.also { asked += folder } })
+
+        assertEquals(255, files.nameLimit("/storage/emulated/0/DCIM"))
+        assertEquals(listOf("/storage/emulated/0/DCIM"), asked)
+    }
+
+    @Test
     fun `lists files and folders with their sizes, dates and counts`() = runTest {
         val photos = folder.newFolder("Photos")
         File(photos, "a.jpg").writeText("a")

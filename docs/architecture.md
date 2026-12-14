@@ -190,7 +190,10 @@ sshj's key exchanges need it; smbj uses it for NTLM.
 - A name longer than where it's going takes fails that file, saying so: a name on the phone takes
   255 bytes, and a Windows share takes 255 characters, which in Japanese, say, are three bytes
   each. A file manager doesn't rename the user's files, and trying again won't help. The phone
-  says so only in words, "File name too long", as it says a full disk.
+  says how many bytes a folder's names take (`statvfs`, which Android's FUSE passes on from the
+  disk), so a name too long fails before the file is read; on an exFAT card, which counts
+  characters, the limit it gives is loose. Anywhere else, or past that, the name fails as it's
+  given: the phone says so only in words, "File name too long", as it says a full disk.
 - A job knows the files in each folder picked for it, as its run found them, so its detail can
   open a folder to show them, each with where it stands; one moved within a drawer goes whole.
 - Progress is a `StateFlow` read by the Browse card, the Transfers tab and the notification (which

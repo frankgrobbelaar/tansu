@@ -1,5 +1,7 @@
 package io.github.frankgrobbelaar.tansu.files
 
+import android.system.ErrnoException
+import android.system.Os
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -26,8 +28,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** The phone's own storage, read with `java.nio` under All files access. */
-class LocalFileSystem(private val io: CoroutineDispatcher = Dispatchers.IO) : FileSystem {
+/**
+ * The phone's own storage, read with `java.nio` under All files access. [namemax] is the most bytes
+ * a name in a folder takes, as `statvfs` says: Android's FUSE passes on the disk's own limit.
+ */
+class LocalFileSystem(
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val namemax: (String) -> Long = { Os.statvfs(it).f_namemax },
+) : FileSystem {
 
     override suspend fun list(path: String): List<Entry> =
         withContext(io) {
@@ -44,6 +52,16 @@ class LocalFileSystem(private val io: CoroutineDispatcher = Dispatchers.IO) : Fi
 
     override suspend fun stat(path: String): Entry? =
         withContext(io) { mapErrors(path) { entryOf(Paths.get(path), counted = false) } }
+
+    override suspend fun nameLimit(folder: String): Int? =
+        withContext(io) {
+            try {
+                namemax(folder).toInt()
+            } catch (_: ErrnoException) {
+                // Not known, as for a folder that isn't there: a name too long fails as it's given.
+                null
+            }
+        }
 
     override suspend fun read(path: String, offset: Long): InputStream = openedFor { opened ->
         withContext(io) {

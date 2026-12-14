@@ -213,6 +213,8 @@ class MemoryFileSystem(
         answer(path)
     }
 
+    override suspend fun nameLimit(folder: String): Int = MAX_NAME
+
     /** What was done is done; the answer to it may not arrive. */
     private fun answer(path: String) {
         if (lostAnswers.remove(path)) throw FileSystemException.Unreachable("lost the answer")
