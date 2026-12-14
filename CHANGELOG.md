@@ -26,9 +26,12 @@ What changed in each version of tansu, newest first, in plain words. A release m
   for keys trusted from this version on.
 - A folder on an SFTP server holding a link the server won't let tansu follow opens, showing the
   link, where tansu said it wasn't allowed in.
-- Copying or deleting a folder on a Samba share with a link back up inside it, which Samba shows
-  as an ordinary folder, no longer goes round and round: the link is left where it is, or deleted
-  on its own.
+- Deleting a folder on a Samba share that holds a link back up to a folder it's in, which Samba
+  shows as an ordinary folder, no longer deletes what's in the folders above it, nor goes round and
+  round; copying or moving it no longer takes them along. The link, and the folders holding it,
+  stay where they are, and the job says why. A Samba link to a folder elsewhere still looks like an
+  ordinary folder, so deleting the folder that holds it empties the folder it points to, as in
+  0.5.0.
 - A file whose name is too long for the phone, as a long Japanese name from a Windows share can
   be, fails saying so, where it said it couldn't be read or written. Tansu doesn't rename it.
 - Opening or sharing a server file whose name is too long for the phone works: the copy lent to

@@ -8,6 +8,7 @@ import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -99,6 +100,19 @@ class SmbFileSystemTest {
     @Test
     fun `a folder that isn't there says so`() {
         smb().use { files -> refusal<FileSystemException.NotFound>(files, "/Gone") }
+    }
+
+    @Test
+    fun `a link back up lists as the folder it leads to, with the id that folder's stat gives`() {
+        smb().use { files ->
+            val loop = checkNotNull(runBlocking { files.stat("/Loop") })
+            val up = runBlocking { files.list("/Loop") }.single { it.name == "up" }
+
+            assertTrue(up.isFolder)
+            assertFalse(up.isLink)
+            assertNotNull(loop.id)
+            assertEquals(loop.id, up.id)
+        }
     }
 
     @Test
@@ -205,6 +219,12 @@ class SmbFileSystemTest {
                     .withCopyToContainer(Transferable.of("film"), "/media/Films/a.mkv")
                     .waitingFor(Wait.forListeningPort())
             samba.start()
+            // A link back up to the folder it's in, which Samba follows, as it does by default.
+            samba.execInContainer(
+                "sh",
+                "-c",
+                "mkdir /media/Loop && ln -s /media/Loop /media/Loop/up",
+            )
         }
 
         @AfterClass

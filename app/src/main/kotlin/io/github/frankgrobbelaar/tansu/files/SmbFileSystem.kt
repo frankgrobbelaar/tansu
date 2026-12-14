@@ -69,14 +69,16 @@ class SmbFileSystem(
         onShare(path) { share ->
             try {
                 val info = share.getFileInformation(smbPath(path))
+                val isFolder = info.standardInformation.isDirectory
                 Entry(
                     name = nameOf(path),
                     path = path,
-                    isFolder = info.standardInformation.isDirectory,
-                    size =
-                        if (info.standardInformation.isDirectory) 0
-                        else info.standardInformation.endOfFile,
+                    isFolder = isFolder,
+                    size = if (isFolder) 0 else info.standardInformation.endOfFile,
                     modified = info.basicInformation.lastWriteTime.toEpochMillis(),
+                    // The id a listing gives, so a job knows the folders above what it walks.
+                    id =
+                        if (isFolder) smbFolderIdOf(info.internalInformation.indexNumber) else null,
                 )
             } catch (e: SMBApiException) {
                 if (e.status.name in NOT_FOUND) null else throw e

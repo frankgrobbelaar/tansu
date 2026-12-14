@@ -85,8 +85,8 @@ A link shows as what it points to, flagged as a link: on the phone, on SFTP, and
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
 the server won't let tansu look, shows as the link itself, rather than failing the folder it's
 in. Samba shows a link to a folder as the folder itself, which tansu can't tell from any other,
-but with the folder's own file id (`Entry.id`), so a walk knows a link back up to a folder it's
-in.
+but with the folder's own file id (`Entry.id`), in a listing and from `stat`, so a walk knows a
+link back up to a folder it's in, or to one above where it began.
 
 An SMB share that isn't there comes with the shares the server does have: Browse offers them in
 place of the missing one, and saves the one tapped as the drawer's share, opening it at its top,
@@ -173,11 +173,16 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   at least 30 seconds from when it stopped, or from when bytes last went through, so a link that
   drops now and then keeps going, then the job pauses and says which server it lost. Cancelling, even a paused job,
   deletes the file half written; finished files stay.
-- Links are never gone through to delete or move what they point to. A picked link is followed
-  for what's in it, and a move removes only the link; links inside a folder are left. A walk keeps
-  the ids of the folders it's in, so a folder inside one with the same id, a Samba link back up,
-  is left as a link is, and deleted on its own, rather than walked round for ever. A Samba link
-  to a folder elsewhere looks like any other folder, so it's gone through like one.
+- Links are never gone through to delete or move what they point to. A picked link is followed for
+  what's in it, and a move removes only the link; links inside a folder are left. A walk keeps the
+  ids of the folders it's in, from the drawer's top down, so a folder with one of those ids, a Samba
+  link back up, fails as a link and stays, rather than being walked round for ever or taking the
+  folders above the pick along. It isn't deleted on its own, which Samba refuses anyway: it asks
+  whether the folder the link leads to is empty, and it isn't. A pick whose folders above can't be
+  looked at fails, rather than being walked without their ids. A folder without an id more than 32
+  folders below the pick counts as such a link too, for a server that gives no ids. What remains: a
+  Samba link to a folder elsewhere looks like any other folder, so deleting the folder that holds it
+  empties the folder it points to, and moving it moves what's in there, as in 0.5.0.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

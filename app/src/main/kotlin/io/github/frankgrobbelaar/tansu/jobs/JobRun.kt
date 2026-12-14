@@ -333,9 +333,10 @@ internal class JobRun(
             state.kind == Job.Kind.Move && sameDrawer && !placement.replace ->
                 listOf(Rename(pick, placement.path))
             pick.isFolder -> {
+                val trail = trailIn(pick) ?: return emptyList()
                 // A picked link is followed for what's in it, but a move takes only the link.
                 if (pick.isLink && state.kind == Job.Kind.Move) walked += pick
-                walk(pick, placement.path, placement.replace, keep = pick.isLink, walked)
+                walk(pick, placement.path, placement.replace, keep = pick.isLink, walked, trail)
             }
             else ->
                 listOf(
@@ -346,8 +347,8 @@ internal class JobRun(
     /**
      * [folder] and everything in it, as steps that recreate it at [path], merging into what's there
      * if [replace]. Links inside it point somewhere else entirely, maybe back up the tree, so
-     * they're left where they are, and so is a folder that's one of those it's in, [above] by their
-     * ids. Files reached through a link are [keep]t on a move.
+     * they're left where they are, and so is a folder the [trail] in it loops at. Files reached
+     * through a link are [keep]t on a move.
      */
     private suspend fun walk(
         folder: Entry,
@@ -355,11 +356,10 @@ internal class JobRun(
         replace: Boolean,
         keep: Boolean,
         walked: MutableList<Entry>,
-        above: Set<String> = emptySet(),
+        trail: Trail,
     ): List<Step> {
         val children = childrenOf(folder) ?: return emptyList()
         if (!keep) walked += folder
-        val within = above + listOfNotNull(folder.id)
         val steps = mutableListOf<Step>(MakeFolder(folder, path))
         // Two names that differ only in case are one name on the phone and SMB: a second folder
         // goes beside the first rather than into it. A second file is kept beside when named.
@@ -379,12 +379,30 @@ internal class JobRun(
             // Only what keeps its own name merges into or replaces what's there.
             val replaces = replace && childPath == own
             when {
-                child.isLink || child.leadsBackUp(within) -> fail(child, Failure.Reason.Link)
-                child.isFolder -> steps += walk(child, childPath, replaces, keep, walked, within)
+                child.isLink || trail.loopsAt(child) -> fail(child, Failure.Reason.Link)
+                child.isFolder ->
+                    steps += walk(child, childPath, replaces, keep, walked, trail.into(child))
                 else -> steps += CopyFile(child, childPath, replaces, keep)
             }
         }
         return steps
+    }
+
+    /**
+     * The trail in [pick]: its id, and those of the folders it's in up to the drawer's top, so a
+     * link back up to any of them isn't gone into. Only a drawer that gives folders ids is asked.
+     * Null if one of those folders can't be looked at, which fails [pick]: walked without that
+     * folder's id, a link back up to it would take everything in it along.
+     */
+    private suspend fun trailIn(pick: Entry): Trail? {
+        val id = pick.id ?: return Trail(emptySet())
+        val above = generateSequence(parentOf(pick.path)) { if (it == "/") null else parentOf(it) }
+        return try {
+            Trail(above.toList().mapNotNull { retrying { source.files.stat(it) }?.id }.toSet() + id)
+        } catch (e: FileSystemException) {
+            fail(pick, reasonOf(e), atSource = true)
+            null
+        }
     }
 
     /**
@@ -720,14 +738,14 @@ internal class JobRun(
         val order = mutableListOf<Entry>()
         val within = mutableMapOf<String, List<Entry>>()
         val list: suspend (String) -> List<Entry> = { retrying { source.files.list(it) } }
-        val unlisted = { folder: Entry, e: FileSystemException ->
-            fail(folder, reasonOf(e), atSource = true)
+        val failed = { entry: Entry, reason: Failure.Reason ->
+            fail(entry, reason, atSource = true)
         }
         for (pick in state.picks) {
             // A link goes on its own: what it points to isn't the user's to lose here.
             val going =
                 if (pick.isFolder && !pick.isLink && pick.path !in done) {
-                    inside(pick, list, unlisted)
+                    trailIn(pick)?.let { inside(pick, it, list, failed) }.orEmpty()
                 } else {
                     listOf(pick)
                 }
@@ -808,6 +826,11 @@ internal class JobRun(
          * than SFTP's 16 writes of 32 KiB in flight, which a broken connection may leave with gaps.
          */
         const val WRITTEN_AGAIN = 1024 * 1024L
+        /**
+         * How many folders down from a pick a walk goes into one without an id: further than real
+         * folders go, and short of the 40 links Linux follows in one path before giving up.
+         */
+        const val DEEPEST = 32
         const val RETRY_FOR_MILLIS = 30_000L
         const val RETRY_EVERY_MILLIS = 3_000L
         const val REPORT_EVERY_MILLIS = 150L
@@ -915,14 +938,16 @@ internal fun freeName(name: String, isFolder: Boolean, taken: Set<String>): Stri
 
 /**
  * Everything in [folder], files before the folders that hold them, by [list]. Links aren't gone
- * into, nor is a folder that's one of those it's in, [above] by their ids: each goes on its own. A
- * folder gone already counts, with all it held; one that can't be listed is [unlisted].
+ * into: each goes on its own. A folder the [trail] in [folder] loops at has [failed], as deleting
+ * it would empty the folder it leads back to; Samba wouldn't delete it anyway, as it sees that
+ * folder isn't empty. A folder gone already counts, with all it held; one that can't be listed has
+ * [failed].
  */
 private suspend fun inside(
     folder: Entry,
+    trail: Trail,
     list: suspend (String) -> List<Entry>,
-    unlisted: (Entry, FileSystemException) -> Unit,
-    above: Set<String> = emptySet(),
+    failed: (Entry, Failure.Reason) -> Unit,
 ): List<Entry> {
     val children =
         try {
@@ -930,23 +955,37 @@ private suspend fun inside(
         } catch (_: FileSystemException.NotFound) {
             return listOf(folder)
         } catch (e: FileSystemException) {
-            unlisted(folder, e)
+            failed(folder, reasonOf(e))
             return emptyList()
         }
-    val within = above + listOfNotNull(folder.id)
     val all = mutableListOf<Entry>()
     for (child in children) {
-        val goesIn = child.isFolder && !child.isLink && !child.leadsBackUp(within)
-        all += if (goesIn) inside(child, list, unlisted, within) else listOf(child)
+        when {
+            !child.isFolder || child.isLink -> all += child
+            trail.loopsAt(child) -> failed(child, Failure.Reason.Link)
+            else -> all += inside(child, trail.into(child), list, failed)
+        }
     }
     return all + folder
 }
 
 /**
- * Whether this is a folder one of those it's in, by their [ids], is: a link back up, as Samba shows
- * a link to a folder, as the folder itself. Gone into, it would be walked round for ever.
+ * Where a walk is: in the folders with these [ids], from the drawer's top down, [depth] folders
+ * below the pick. A folder that's one of them is a link back up, as Samba shows a link to a folder:
+ * as the folder itself, with the folder's own id. Gone into, it would be walked round for ever.
  */
-private fun Entry.leadsBackUp(ids: Set<String>): Boolean = id != null && id in ids
+private class Trail(private val ids: Set<String>, private val depth: Int = 0) {
+    /** The trail in [folder], one of the folders where this trail is. */
+    fun into(folder: Entry) = Trail(ids + listOfNotNull(folder.id), depth + 1)
+
+    /**
+     * Whether [entry], where this trail is, leads back up: it has the id of a folder on the trail,
+     * or has none and is further down than real folders go, as a link round and round on a server
+     * that gives no ids would be.
+     */
+    fun loopsAt(entry: Entry): Boolean =
+        entry.isFolder && (entry.id?.let { it in ids } ?: (depth >= JobRun.DEEPEST))
+}
 
 /** A free place in [path] for a folder whose name another beside it has but for case. */
 private fun apart(name: String, path: String, names: MutableSet<String>): String {

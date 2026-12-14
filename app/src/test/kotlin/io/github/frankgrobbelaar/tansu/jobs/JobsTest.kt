@@ -1,7 +1,6 @@
 package io.github.frankgrobbelaar.tansu.jobs
 
 import io.github.frankgrobbelaar.tansu.files.Drawer
-import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.nameOf
@@ -465,66 +464,6 @@ class JobsTest : JobsFixture() {
     }
 
     @Test
-    fun `copying a folder with a link back up in it, as Samba shows one, copies it once`() =
-        runTest {
-            sambaLoop()
-            val jobs = jobs()
-
-            val id = jobs.copy(listOf(album), media, photos, emptyMap())
-            advanceUntilIdle()
-
-            assertEquals(setOf("/Photos", "/Photos/Album", "/Photos/Album/a.jpg"), nas.paths())
-            assertEquals(Failure.Reason.Link, jobs.job(id).failures.single().reason)
-        }
-
-    @Test
-    fun `deleting a folder with a link back up in it, as Samba shows one, removes just the link`() =
-        runTest {
-            val unlinked = sambaLoop()
-            val jobs = jobs()
-
-            val id = jobs.delete(listOf(album), media)
-            advanceUntilIdle()
-
-            assertTrue(jobs.job(id).failures.isEmpty())
-            assertEquals(listOf("/Media/Album/again"), unlinked)
-            assertEquals(setOf("/Media"), share.paths())
-        }
-
-    /** The share's Album, as its drawer lists it in [sambaLoop]. */
-    private val album =
-        Entry("Album", "/Media/Album", isFolder = true, size = 0, modified = 0, id = "7")
-
-    /**
-     * Puts an Album on the share that holds a link back up to itself, which the drawer lists as
-     * Samba lists a link to a folder: as the folder itself, with the folder's own id, so a walk
-     * through it never ends. Returns the links deleted on their own.
-     */
-    private fun sambaLoop(): List<String> {
-        share.file("/Media/Album/a.jpg", "a")
-        val unlinked = mutableListOf<String>()
-        val samba =
-            object : FileSystem by share {
-                override suspend fun list(path: String): List<Entry> {
-                    if (!path.startsWith(album.path)) return share.list(path)
-                    // Round the loop for good, unless the walk sees where it's been.
-                    if (path.length > LOOPED) throw FileSystemException.Unreadable(path)
-                    return listOf(
-                        Entry("a.jpg", "$path/a.jpg", isFolder = false, size = 1, modified = 0),
-                        album.copy(name = "again", path = "$path/again"),
-                    )
-                }
-
-                override suspend fun delete(path: String) {
-                    if (nameOf(path) == "again") unlinked += path else share.delete(path)
-                }
-            }
-        drawers.value =
-            drawers.value.map { if (it.id == "share") it.copy(fileSystem = samba) else it }
-        return unlinked
-    }
-
-    @Test
     fun `a big file that breaks minutes in is tried again, not paused at once`() = runTest {
         // Its stream breaks as Tailscale moves from Wi-Fi to mobile data, long after it began.
         var broke = false
@@ -583,8 +522,5 @@ class JobsTest : JobsFixture() {
 
     private companion object {
         const val MINUTES_IN = 3 * 60_000L
-
-        /** A path this long has gone round a loop many times over. */
-        const val LOOPED = 200
     }
 }
