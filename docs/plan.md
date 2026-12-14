@@ -66,7 +66,12 @@ many shares ran off the screen), each is fixed and tested.
 
 ## Left for later
 
-Nothing for now.
+- Closing an SFTP read before its end waits behind up to 65 × 32 KiB of read-ahead still in flight
+  (about 2 MiB), as the server answers the close after them; measure it, as over Tailscale, before
+  changing it.
+- Keys trusted with 0.5.0 have no algorithm until they're trusted again, so sshj takes its own
+  order for them; saving the algorithm a server presents after a successful connect would fill it
+  in.
 
 ## Decided
 
