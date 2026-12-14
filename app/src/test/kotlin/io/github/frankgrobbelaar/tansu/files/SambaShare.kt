@@ -14,6 +14,8 @@ class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = 
     /** Each link, where it really is, to the folder it points to. */
     private val links = mutableMapOf<String, String>()
 
+    override val linksLookLikeFolders = true
+
     /** Makes [path] a link to the folder [target], both where they really are. */
     fun link(path: String, target: String) = apply { links[path] = target }
 

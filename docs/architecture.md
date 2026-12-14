@@ -181,10 +181,12 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   link back up, fails as a link and stays, rather than being walked round for ever or taking the
   folders above the pick along. It isn't deleted on its own, which Samba refuses anyway: it asks
   whether the folder the link leads to is empty, and it isn't. A pick whose folders above can't be
-  looked at fails, rather than being walked without their ids. A folder without an id more than 32
-  folders below the pick counts as such a link too, for a server that gives no ids. What remains: a
-  Samba link to a folder elsewhere looks like any other folder, so deleting the folder that holds it
-  empties the folder it points to, and moving it moves what's in there, as in 0.5.0.
+  looked at fails, rather than being walked without their ids. On SMB
+  (`FileSystem.linksLookLikeFolders`), a folder without an id more than 32 folders below the pick
+  counts as such a link too, for a server that gives no ids; the phone and SFTP show a link as one,
+  so a walk there goes as deep as the folders do. What remains: a Samba link to a folder elsewhere
+  looks like any other folder, so deleting the folder that holds it empties the folder it points to,
+  and moving it moves what's in there, as in 0.5.0.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

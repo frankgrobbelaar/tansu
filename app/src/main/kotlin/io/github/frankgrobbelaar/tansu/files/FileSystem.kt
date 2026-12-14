@@ -24,6 +24,14 @@ import kotlinx.serialization.Serializable
  * off the main thread, and fail with [java.io.IOException] like any stream.
  */
 interface FileSystem {
+    /**
+     * Whether a link to a folder can look like the folder itself, as Samba shows one, so only an
+     * id, where the server gives one, tells a link back up from a folder. Elsewhere a link shows as
+     * one.
+     */
+    val linksLookLikeFolders: Boolean
+        get() = false
+
     /** What's in the folder at [path], in no particular order. */
     suspend fun list(path: String): List<Entry>
 

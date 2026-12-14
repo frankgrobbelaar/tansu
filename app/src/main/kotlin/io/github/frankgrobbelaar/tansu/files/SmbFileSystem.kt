@@ -57,6 +57,9 @@ class SmbFileSystem(
             end = { session -> quietly { session.connection.close(true) } },
         )
 
+    // Samba follows a link to a folder, as it does by default, and shows it as the folder.
+    override val linksLookLikeFolders = true
+
     override suspend fun list(path: String): List<Entry> =
         onShare(path) { share ->
             share

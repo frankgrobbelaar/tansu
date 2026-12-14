@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -116,6 +117,25 @@ class SambaLinksTest : JobsFixture() {
         assertEquals(linkFailed(deepest), failures(jobs.job(id)))
         assertEquals(Job.Status.Done, jobs.job(id).status)
     }
+
+    @Test
+    fun `a folder deeper than that on the phone, which shows links, copies and deletes whole`() =
+        runTest {
+            val deep = "/Deep" + "/in".repeat(JobRun.DEEPEST + 8)
+            phone.file("/DCIM/Camera$deep/a.jpg", "a")
+            val jobs = jobs()
+            val picks = listOf(entry(phone, "/DCIM/Camera/Deep"))
+
+            val copy = jobs.copy(picks, camera, photos, emptyMap())
+            advanceUntilIdle()
+            val delete = jobs.delete(picks, camera)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Failure>(), jobs.job(copy).failures)
+            assertEquals("a", nas.text("/Photos$deep/a.jpg"))
+            assertEquals(emptyList<Failure>(), jobs.job(delete).failures)
+            assertFalse(phone.exists("/DCIM/Camera/Deep"))
+        }
 
     /** What's above Album on the share, which a link to the top leads back to. */
     private val above = setOf("/Media", "/Media/keep.jpg", "/Other", "/Other/keep.txt")

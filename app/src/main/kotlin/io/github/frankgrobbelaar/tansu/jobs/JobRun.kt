@@ -395,10 +395,12 @@ internal class JobRun(
      * folder's id, a link back up to it would take everything in it along.
      */
     private suspend fun trailIn(pick: Entry): Trail? {
-        val id = pick.id ?: return Trail(emptySet())
+        val looks = source.files.linksLookLikeFolders
+        val id = pick.id ?: return Trail(emptySet(), looks)
         val above = generateSequence(parentOf(pick.path)) { if (it == "/") null else parentOf(it) }
         return try {
-            Trail(above.toList().mapNotNull { retrying { source.files.stat(it) }?.id }.toSet() + id)
+            val ids = above.toList().mapNotNull { retrying { source.files.stat(it) }?.id }
+            Trail(ids.toSet() + id, looks)
         } catch (e: FileSystemException) {
             fail(pick, reasonOf(e), atSource = true)
             null
@@ -818,8 +820,9 @@ internal class JobRun(
          */
         const val WRITTEN_AGAIN = 1024 * 1024L
         /**
-         * How many folders down from a pick a walk goes into one without an id: further than real
-         * folders go, and short of the 40 links Linux follows in one path before giving up.
+         * How many folders down from a pick a walk goes into one without an id, where links look
+         * like folders: further than real folders go, and short of the 40 links Linux follows in
+         * one path before giving up.
          */
         const val DEEPEST = 32
         const val RETRY_FOR_MILLIS = 30_000L
@@ -983,18 +986,27 @@ private suspend fun inside(
  * Where a walk is: in the folders with these [ids], from the drawer's top down, [depth] folders
  * below the pick. A folder that's one of them is a link back up, as Samba shows a link to a folder:
  * as the folder itself, with the folder's own id. Gone into, it would be walked round for ever.
+ * Only where [linksLookLikeFolders] can that be: elsewhere a link shows as one, and isn't gone
+ * into.
  */
-private class Trail(private val ids: Set<String>, private val depth: Int = 0) {
+private class Trail(
+    private val ids: Set<String>,
+    private val linksLookLikeFolders: Boolean,
+    private val depth: Int = 0,
+) {
     /** The trail in [folder], one of the folders where this trail is. */
-    fun into(folder: Entry) = Trail(ids + listOfNotNull(folder.id), depth + 1)
+    fun into(folder: Entry) = Trail(ids + listOfNotNull(folder.id), linksLookLikeFolders, depth + 1)
 
     /**
      * Whether [entry], where this trail is, leads back up: it has the id of a folder on the trail,
-     * or has none and is further down than real folders go, as a link round and round on a server
-     * that gives no ids would be.
+     * or, where links look like folders, has none and is further down than real folders go, as a
+     * link round and round on a server that gives no ids would be.
      */
-    fun loopsAt(entry: Entry): Boolean =
-        entry.isFolder && (entry.id?.let { it in ids } ?: (depth >= JobRun.DEEPEST))
+    fun loopsAt(entry: Entry): Boolean {
+        if (!entry.isFolder) return false
+        val id = entry.id ?: return linksLookLikeFolders && depth >= JobRun.DEEPEST
+        return id in ids
+    }
 }
 
 /** A free place in [path] for a folder whose name another beside it has but for case. */
