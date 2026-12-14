@@ -29,6 +29,7 @@ import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyEncryptionCon
 import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
 import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.signature.BuiltinSignatures
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
@@ -194,6 +195,9 @@ class SftpFileSystemTest {
         sshd =
             server().apply {
                 keyPairProvider = KeyPairProvider.wrap(rsaKeys, hostKeys)
+                // Signing only with SHA-2, as OpenSSH has since 8.8: the ssh-rsa trusted stands
+                // for those too.
+                signatureFactories = signatureFactories.filterNot { it == BuiltinSignatures.rsa }
                 start()
             }
         val trusted = hostKeyOf(rsaKeys.public)
