@@ -66,7 +66,9 @@
     <string name="server_login_title">%1$s didn\'t accept the login</string>
     <string name="server_login_body">The login for %1$s was turned down. It may have been changed on the server.</string>
     <string name="server_guest_title">%1$s doesn\'t let guests in</string>
-    <string name="server_guest_body">It signs every connection now, as Windows 11 does, which a guest can\'t. Sign in with a username and password instead.</string>
+    <string name="server_guest_body">Its guest account may be off, or it may sign every connection, as Windows 11 does, which a guest can\'t. Sign in with a username and password instead.</string>
+    <string name="server_guest_only_title">%1$s let this login in only as a guest</string>
+    <string name="server_guest_only_body">It didn\'t know the username, so it gave tansu a guest\'s access instead. Check the username, or sign in as a guest.</string>
     <string name="server_incompatible_title">Tansu can\'t talk to %1$s</string>
     <string name="server_incompatible_body">Tansu and %1$s have no way of connecting in common: its SSH only takes ways too old or too new for tansu.</string>
     <string name="update_login">Update the login</string>
@@ -125,6 +127,7 @@
     <string name="fail_bad_key">Tansu can\'t open that key. If it has a passphrase, check it.</string>
     <string name="fail_security_key">That key signs in only with a security key plugged in, which tansu can\'t use. Pick another key.</string>
     <string name="fail_guest_refused">%1$s doesn\'t let guests in. Sign in with a username and password instead.</string>
+    <string name="fail_guest_only">%1$s let this login in only as a guest: it didn\'t know the username. Check the username, or sign in as a guest.</string>
     <string name="fail_incompatible">Tansu and %1$s have no way of connecting in common: its SSH only takes ways too old or too new for tansu.</string>
     <string name="fail_unexpected">Something tansu didn\'t expect went wrong: %1$s</string>
     <string name="fail_share">There\'s no share called %1$s on %2$s.</string>

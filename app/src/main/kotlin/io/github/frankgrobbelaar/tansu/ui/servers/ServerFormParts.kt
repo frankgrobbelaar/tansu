@@ -194,8 +194,9 @@ private fun failureText(
         ServerFormUiState.Failure.Unreachable,
         ServerFormUiState.Failure.UnknownName,
         ServerFormUiState.Failure.Refused -> networkFailureText(failure, state, localNetworkBlocked)
-        ServerFormUiState.Failure.LoginRefused -> stringResource(R.string.fail_login, host)
-        ServerFormUiState.Failure.GuestRefused -> stringResource(R.string.fail_guest_refused, host)
+        ServerFormUiState.Failure.LoginRefused,
+        ServerFormUiState.Failure.GuestRefused,
+        ServerFormUiState.Failure.LetInAsGuest -> loginFailureText(failure, host)
         ServerFormUiState.Failure.BadKey,
         ServerFormUiState.Failure.NotAKey,
         ServerFormUiState.Failure.SecurityKey -> keyFailureText(failure)
@@ -210,6 +211,18 @@ private fun failureText(
             stringResource(R.string.fail_unexpected, failure.detail)
     }
 }
+
+/** How the server turned the login down. */
+@Composable
+private fun loginFailureText(failure: ServerFormUiState.Failure, host: String): String =
+    stringResource(
+        when (failure) {
+            ServerFormUiState.Failure.GuestRefused -> R.string.fail_guest_refused
+            ServerFormUiState.Failure.LetInAsGuest -> R.string.fail_guest_only
+            else -> R.string.fail_login
+        },
+        host,
+    )
 
 /** Why the server couldn't be reached: tansu kept off the local network, or as the network said. */
 @Composable

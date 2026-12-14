@@ -17,8 +17,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - An SFTP server tansu has no way of connecting to, as one that takes only very old or very new
   ciphers, and an SMB server that turns guests away, as Windows 11 does, say so at once, rather
   than being tried for ten seconds and shown as out of reach.
-- A login an SMB server let in only as a guest, as Samba does a name it doesn't know, is a login
-  turned down, rather than a server saved with a guest's access.
+- A login an SMB server lets in only as a guest, as Samba does a username it doesn't know, says
+  so, and to check the username or sign in as a guest, rather than being saved or browsed with a
+  guest's access. A server saved that way before says so in Browse.
+- Signing in as a guest where the server's guest account is off says the server doesn't let
+  guests in, rather than to check a username and password there aren't.
 - Something tansu didn't expect going wrong while it checks a server's details goes back to the
   form, saying what it was, rather than closing tansu.
 - An SFTP server that adds a newer kind of key beside the one trusted, as an upgrade can, is no

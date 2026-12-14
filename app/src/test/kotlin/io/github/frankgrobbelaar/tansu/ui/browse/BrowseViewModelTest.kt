@@ -370,13 +370,14 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `a server that turns guests away, or has nothing in common, says so, and gets a dot`() =
+    fun `a server that turns guests away, or lets a login in only as one, says so, with a dot`() =
         runTest {
             drawers.value = listOf(phone, nas)
             val browse = viewModel()
             val problems =
                 mapOf(
                     FileSystemException.GuestRefused("nas") to BrowseUiState.Problem.GuestRefused,
+                    FileSystemException.LetInAsGuest("nas") to BrowseUiState.Problem.LetInAsGuest,
                     FileSystemException.Incompatible("nas") to BrowseUiState.Problem.Incompatible,
                 )
             browse.state.test {

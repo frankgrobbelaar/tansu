@@ -34,7 +34,7 @@ class SmbFailuresTest {
         val signing = SMB2GuestSigningRequiredException()
 
         assertTrue(smbFailureOf(signing, asGuest) is FileSystemException.GuestRefused)
-        assertTrue(smbFailureOf(signing, nas) is FileSystemException.AuthFailed)
+        assertTrue(smbFailureOf(signing, nas) is FileSystemException.LetInAsGuest)
         assertTrue(
             smbFailureOf(SMBRuntimeException("Connection lost"), nas)
                 is FileSystemException.Unreachable
@@ -43,6 +43,14 @@ class SmbFailuresTest {
             smbFailureOf(IllegalStateException("Unexpected state"), nas)
                 is FileSystemException.Unreachable
         )
+    }
+
+    @Test
+    fun `a login turned down is the login's, or for a guest, that guests aren't let in`() {
+        val disabled = status(NtStatus.STATUS_ACCOUNT_DISABLED)
+
+        assertTrue(nas.loginRefused(disabled) is FileSystemException.AuthFailed)
+        assertTrue(asGuest.loginRefused(disabled) is FileSystemException.GuestRefused)
     }
 
     @Test

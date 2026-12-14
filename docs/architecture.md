@@ -33,16 +33,18 @@ delete. Screens and jobs only ever see this interface.
 A connection opens on first use, is shared by browsing and jobs, and reconnects after a drop.
 `Drawers` keeps one `FileSystem` per server, and so one connection, until the server is edited or
 removed. Library errors become a few typed errors (`FileSystemException`: `Unreachable`,
-`AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `Incompatible`, `ShareMissing`,
-`HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `NameTooLong`, `Unreadable`), which
-the UI puts into words; nothing else escapes a `FileSystem`. An SSH server with no way of connecting in
-common (no key exchange, cipher or the like that both take), and an SMB server that turns a guest
-away because it signs every connection, as Windows 11's does, are said at once, rather than tried
-for ten seconds and shown as out of reach. A private key kept on a security key
-(`ssh-keygen -t ed25519-sk`) signs only with it plugged in, which sshj can't ask for, so it's said
-to be one. A login Samba lets in only as a guest or anonymously, as it does a name it doesn't
-know with `map to guest = bad user`, is a login turned down, so a server is never saved with a
-guest's access in place of the login typed.
+`AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `LetInAsGuest`, `Incompatible`,
+`ShareMissing`, `HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`, `NameTooLong`,
+`Unreadable`), which the UI puts into words; nothing else escapes a `FileSystem`. An SSH server with
+no way of connecting in common (no key exchange, cipher or the like that both take), and an SMB
+server that turns a guest away because it signs every connection, as Windows 11's does, are said
+at once, rather than tried for ten seconds and shown as out of reach. A guest turned away for any
+other reason, as when the server's guest account is off, is `GuestRefused` too. A private key kept
+on a security key (`ssh-keygen -t ed25519-sk`) signs only with it plugged in, which sshj can't ask
+for, so it's said to be one. A login Samba lets in only as a guest or anonymously, as it does a
+name it doesn't know with `map to guest = bad user`, is `LetInAsGuest`, which says to check the
+username or sign in as a guest: a server is never saved, nor browsed, with a guest's access in
+place of the login typed.
 
 Servers are given time, because a NAS reached through Tailscale is often waking up: Tailscale
 finding its way to it, or its disks spinning up. Connecting has 20 seconds, and each call 30.

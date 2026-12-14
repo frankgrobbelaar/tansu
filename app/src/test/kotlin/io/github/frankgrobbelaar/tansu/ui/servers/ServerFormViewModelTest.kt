@@ -117,7 +117,7 @@ class ServerFormViewModelTest {
         }
 
     @Test
-    fun `a key, a guest or a server tansu can't use is said to be one, not out of reach`() =
+    fun `a key, a login, a guest or a server tansu can't use is said to be one, not out of reach`() =
         runTest {
             val form = form(Server.Kind.Smb)
             form.fillSmb()
@@ -127,6 +127,9 @@ class ServerFormViewModelTest {
                         ServerFormUiState.Failure.SecurityKey,
                     FileSystemException.GuestRefused("nas") to
                         ServerFormUiState.Failure.GuestRefused,
+                    FileSystemException.LetInAsGuest("nas") to
+                        ServerFormUiState.Failure.LetInAsGuest,
+                    FileSystemException.AuthFailed("nas") to ServerFormUiState.Failure.LoginRefused,
                     FileSystemException.Incompatible("nas") to
                         ServerFormUiState.Failure.Incompatible,
                 )

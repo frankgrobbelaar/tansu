@@ -118,14 +118,27 @@ object JobWords {
             Failure.Reason.Exists -> res.getString(R.string.failure_exists)
             Failure.Reason.Unreadable -> res.getString(R.string.failure_unreadable)
             Failure.Reason.Unreachable -> res.getString(R.string.failure_unreachable, drawer)
-            Failure.Reason.Incompatible -> res.getString(R.string.failure_incompatible, drawer)
-            Failure.Reason.LoginRefused -> res.getString(R.string.failure_login, drawer)
-            Failure.Reason.KeyChanged -> res.getString(R.string.failure_key, drawer)
+            Failure.Reason.Incompatible,
+            Failure.Reason.LoginRefused,
+            Failure.Reason.LetInAsGuest,
+            Failure.Reason.KeyChanged -> connectionReason(reason, drawer, res)
             Failure.Reason.IntoItself -> res.getString(R.string.failure_into_itself)
             Failure.Reason.Mismatch -> res.getString(R.string.failure_mismatch)
             Failure.Reason.Link -> res.getString(R.string.failure_link)
             Failure.Reason.NameTooLong -> res.getString(R.string.failure_name_too_long, drawer)
         }
+
+    /** Why [drawer]'s server wouldn't take tansu's connection, in plain words. */
+    private fun connectionReason(reason: Failure.Reason, drawer: String, res: Resources): String =
+        res.getString(
+            when (reason) {
+                Failure.Reason.Incompatible -> R.string.failure_incompatible
+                Failure.Reason.LetInAsGuest -> R.string.failure_guest_only
+                Failure.Reason.KeyChanged -> R.string.failure_key
+                else -> R.string.failure_login
+            },
+            drawer,
+        )
 
     private const val MINUTE = 60L
     private const val HOUR = 3_600L

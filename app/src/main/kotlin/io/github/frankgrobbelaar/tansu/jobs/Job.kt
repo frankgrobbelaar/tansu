@@ -192,6 +192,8 @@ data class Failure(
         Incompatible,
         /** The server turned the login down, or the private key can't be read. */
         LoginRefused,
+        /** The SMB server let the login in only as a guest: the username is likely mistyped. */
+        LetInAsGuest,
         /** The server's key isn't the one trusted. */
         KeyChanged,
         /** A folder can't be copied or moved into itself. */

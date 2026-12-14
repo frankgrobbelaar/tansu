@@ -233,11 +233,11 @@ class SmbFileSystem(
                     } catch (e: SMBApiException) {
                         // Any refusal while signing in is about the login, whatever status it comes
                         // with. A connection lost meanwhile is still the network's.
-                        throw FileSystemException.AuthFailed(server.host, e)
+                        throw server.loginRefused(e)
                     }
                 }
             if (server.letInAsGuest(session.isGuest, session.isAnonymous)) {
-                throw FileSystemException.AuthFailed(server.host)
+                throw FileSystemException.LetInAsGuest(server.host)
             }
             signedIn = true
             return session
@@ -476,15 +476,20 @@ internal fun smbFolderIdOf(fileId: Long): String? = fileId.takeIf { it != 0L }?.
 /**
  * What smbj's own failure [e], not the server answering no, means for [server]. A server that signs
  * every connection, as Windows 11's does, can't take a guest: one that came as a guest is turned
- * away, and a login it let in only as one was turned down. Anything else is a dropped connection, a
- * request that timed out, or smbj tripping over what one left.
+ * away, and a login it let in only as one says so. Anything else is a dropped connection, a request
+ * that timed out, or smbj tripping over what one left.
  */
 internal fun smbFailureOf(e: RuntimeException, server: Server): FileSystemException =
     when {
         e !is SMB2GuestSigningRequiredException -> FileSystemException.Unreachable(server.host, e)
         server.signIn == Server.SignIn.Guest -> FileSystemException.GuestRefused(server.host, e)
-        else -> FileSystemException.AuthFailed(server.host, e)
+        else -> FileSystemException.LetInAsGuest(server.host, e)
     }
+
+/** [this] server turning its login down with [e]: for a guest, that it doesn't let guests in. */
+internal fun Server.loginRefused(e: Throwable): FileSystemException =
+    if (signIn == Server.SignIn.Guest) FileSystemException.GuestRefused(host, e)
+    else FileSystemException.AuthFailed(host, e)
 
 /**
  * Whether a login that isn't a guest's was let in only as a guest, or anonymously, as Samba lets in

@@ -190,9 +190,20 @@ sealed class FileSystemException(message: String, cause: Throwable? = null) :
     /** The private key signs only with a security key plugged in, which tansu can't ask for. */
     class SecurityKeyNeeded : FileSystemException("A key that needs a security key")
 
-    /** The SMB server won't let guests in: it signs every connection, as Windows 11's does. */
+    /**
+     * The SMB server won't let guests in: its guest account is off, say, or it signs every
+     * connection, as Windows 11's does, which a guest can't.
+     */
     class GuestRefused(val host: String, cause: Throwable? = null) :
         FileSystemException("$host doesn't let guests in", cause)
+
+    /**
+     * The SMB server let the login in only as a guest, as Samba does a username it doesn't know
+     * with `map to guest = bad user`: the username is likely mistyped, and a guest's access isn't
+     * what was asked for.
+     */
+    class LetInAsGuest(val host: String, cause: Throwable? = null) :
+        FileSystemException("$host let the login in only as a guest", cause)
 
     /**
      * Tansu and the SFTP server have no way of connecting in common: no key exchange, cipher or the

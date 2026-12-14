@@ -118,6 +118,9 @@ data class ServerFormUiState(
         /** The SMB server doesn't let guests in. */
         data object GuestRefused : Failure
 
+        /** The SMB server let the login in only as a guest: the username is likely mistyped. */
+        data object LetInAsGuest : Failure
+
         /** Tansu and the SFTP server have no way of connecting in common. */
         data object Incompatible : Failure
 
@@ -431,6 +434,14 @@ private fun failureOf(why: FileSystemException.Unreachable.Why): ServerFormUiSta
         FileSystemException.Unreachable.Why.Refused -> ServerFormUiState.Failure.Refused
     }
 
+/** How the server turned the login down, by [e]. */
+private fun loginFailureOf(e: FileSystemException): ServerFormUiState.Failure =
+    when (e) {
+        is FileSystemException.GuestRefused -> ServerFormUiState.Failure.GuestRefused
+        is FileSystemException.LetInAsGuest -> ServerFormUiState.Failure.LetInAsGuest
+        else -> ServerFormUiState.Failure.LoginRefused
+    }
+
 /** The form after [e] turned [server] down; a missing share comes with the server's [shares]. */
 private fun ServerFormUiState.withRefusal(
     e: FileSystemException,
@@ -447,8 +458,9 @@ private fun ServerFormUiState.withRefusal(
                     ServerFormUiState.Step.Trust(e.presented, e.trusted, server.host, server.port)
             )
         is FileSystemException.Unreachable -> filling.copy(failure = failureOf(e.why))
-        is FileSystemException.AuthFailed ->
-            filling.copy(failure = ServerFormUiState.Failure.LoginRefused)
+        is FileSystemException.AuthFailed,
+        is FileSystemException.GuestRefused,
+        is FileSystemException.LetInAsGuest -> filling.copy(failure = loginFailureOf(e))
         is FileSystemException.BadKey -> filling.copy(failure = ServerFormUiState.Failure.BadKey)
         is FileSystemException.ShareMissing ->
             filling.copy(failure = shareFailure(server.share, shares))
@@ -463,8 +475,6 @@ private fun ServerFormUiState.withRefusal(
             filling.copy(failure = ServerFormUiState.Failure.Unreadable)
         is FileSystemException.SecurityKeyNeeded ->
             filling.copy(failure = ServerFormUiState.Failure.SecurityKey)
-        is FileSystemException.GuestRefused ->
-            filling.copy(failure = ServerFormUiState.Failure.GuestRefused)
         is FileSystemException.Incompatible ->
             filling.copy(failure = ServerFormUiState.Failure.Incompatible)
     }

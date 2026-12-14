@@ -106,22 +106,9 @@ private fun ServerProblem(
                 main = tryAgain,
                 other = editServer,
             )
-        BrowseUiState.Problem.LoginRefused ->
-            Problem(
-                icon = TansuIcons.Key,
-                title = stringResource(R.string.server_login_title, name),
-                body = stringResource(R.string.server_login_body, name),
-                main = Choice(stringResource(R.string.update_login), actions.onEditServer),
-                other = tryAgain,
-            )
-        BrowseUiState.Problem.GuestRefused ->
-            Problem(
-                icon = TansuIcons.Key,
-                title = stringResource(R.string.server_guest_title, name),
-                body = stringResource(R.string.server_guest_body),
-                main = Choice(stringResource(R.string.update_login), actions.onEditServer),
-                other = tryAgain,
-            )
+        BrowseUiState.Problem.LoginRefused,
+        BrowseUiState.Problem.GuestRefused,
+        BrowseUiState.Problem.LetInAsGuest -> LoginProblem(problem, name, actions)
         BrowseUiState.Problem.Incompatible ->
             Problem(
                 icon = TansuIcons.Alert,
@@ -135,6 +122,30 @@ private fun ServerProblem(
         is BrowseUiState.Problem.KeyChanged -> KeyChanged(problem, name, actions)
         else -> Unit
     }
+}
+
+/** The server turned the login down, one way or another, which the server's details put right. */
+@Composable
+private fun LoginProblem(problem: BrowseUiState.Problem, name: String, actions: BrowseActions) {
+    val (title, body) =
+        when (problem) {
+            BrowseUiState.Problem.GuestRefused ->
+                stringResource(R.string.server_guest_title, name) to
+                    stringResource(R.string.server_guest_body)
+            BrowseUiState.Problem.LetInAsGuest ->
+                stringResource(R.string.server_guest_only_title, name) to
+                    stringResource(R.string.server_guest_only_body)
+            else ->
+                stringResource(R.string.server_login_title, name) to
+                    stringResource(R.string.server_login_body, name)
+        }
+    Problem(
+        icon = TansuIcons.Key,
+        title = title,
+        body = body,
+        main = Choice(stringResource(R.string.update_login), actions.onEditServer),
+        other = Choice(stringResource(R.string.try_again), actions.onRetry),
+    )
 }
 
 /** The drawer's share is gone, or won't open. */

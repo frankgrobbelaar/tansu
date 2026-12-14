@@ -1051,6 +1051,7 @@ internal fun reasonOf(e: FileSystemException): Failure.Reason =
         is FileSystemException.BadKey,
         is FileSystemException.SecurityKeyNeeded,
         is FileSystemException.GuestRefused -> Failure.Reason.LoginRefused
+        is FileSystemException.LetInAsGuest -> Failure.Reason.LetInAsGuest
         // The share is gone, and what was in it with it.
         is FileSystemException.ShareMissing -> Failure.Reason.NotFound
         is FileSystemException.HostKeyUnknown,

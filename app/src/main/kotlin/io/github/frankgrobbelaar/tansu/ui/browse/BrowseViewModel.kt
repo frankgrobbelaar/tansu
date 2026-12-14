@@ -161,8 +161,11 @@ data class BrowseUiState(
         /** The server turned the login down, or the private key can't be read. */
         data object LoginRefused : Problem
 
-        /** The SMB server doesn't let guests in any more, as it signs every connection. */
+        /** The SMB server doesn't let guests in, as one that signs every connection doesn't. */
         data object GuestRefused : Problem
+
+        /** The SMB server let the login in only as a guest: the username is likely mistyped. */
+        data object LetInAsGuest : Problem
 
         /** Tansu and the SFTP server have no way of connecting in common. */
         data object Incompatible : Problem
@@ -780,6 +783,7 @@ private fun problemOf(e: FileSystemException): BrowseUiState.Problem =
         is FileSystemException.BadKey,
         is FileSystemException.SecurityKeyNeeded -> BrowseUiState.Problem.LoginRefused
         is FileSystemException.GuestRefused -> BrowseUiState.Problem.GuestRefused
+        is FileSystemException.LetInAsGuest -> BrowseUiState.Problem.LetInAsGuest
         is FileSystemException.Incompatible -> BrowseUiState.Problem.Incompatible
         is FileSystemException.ShareMissing -> BrowseUiState.Problem.ShareMissing(e.share)
         is FileSystemException.HostKeyChanged ->
@@ -814,6 +818,7 @@ private fun BrowseUiState.Problem?.isServerWide() =
     this is BrowseUiState.Problem.Unreachable ||
         this is BrowseUiState.Problem.LoginRefused ||
         this is BrowseUiState.Problem.GuestRefused ||
+        this is BrowseUiState.Problem.LetInAsGuest ||
         this is BrowseUiState.Problem.Incompatible ||
         this is BrowseUiState.Problem.ShareMissing ||
         this is BrowseUiState.Problem.ShareUnavailable ||
