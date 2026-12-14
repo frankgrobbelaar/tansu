@@ -446,6 +446,22 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a call tried only once goes through on a new connection, not the one a stream lost`() {
+        val sockets = BreakingSockets()
+        sftp(sockets = sockets).use { files ->
+            val notes = runBlocking { files.read("/notes.txt") }
+            sockets.breakAll()
+            assertThrows(IOException::class.java) { notes.read() }
+
+            // sshj still says the connection's up, and a rename isn't tried again on a new one.
+            runBlocking { files.rename("/notes.txt", "/kept.txt") }
+
+            assertEquals("hello", File(folder.root, "kept.txt").readText())
+            assertEquals(2, sockets.count)
+        }
+    }
+
+    @Test
     fun `fingerprints read the way ssh-keygen prints them`() {
         val blob = Base64.getDecoder().decode(CLIENT_PUBLIC_KEY)
         val key = Buffer.PlainBuffer(blob).readPublicKey()
