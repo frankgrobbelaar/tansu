@@ -115,9 +115,7 @@ internal class JobRun(
     val job: Job
         get() = state.copy(done = done.toSet(), written = written.toSet())
 
-    private var lastReport = 0L
-
-    private var speedFrom = 0L to 0L
+    private val meter = Meter()
 
     suspend fun run(): Job {
         // A resumed or retried job counts again from nothing; what's done is quickly passed over.
@@ -798,26 +796,9 @@ internal class JobRun(
 
     private fun progress(change: (Progress) -> Progress) {
         val now = clock()
-        var next = change(state.progress)
-        val (since, bytesThen) = speedFrom
-        if (now - since >= SPEED_WINDOW_MILLIS) {
-            val speed = (next.bytesDone - bytesThen) * MILLIS_PER_SECOND / (now - since)
-            next = next.copy(bytesPerSecond = speed.coerceAtLeast(0))
-            speedFrom = now to next.bytesDone
-        }
+        val next = meter.timed(change(state.progress), now)
         state = state.copy(progress = next)
-        if (now - lastReport >= REPORT_EVERY_MILLIS || next.itemsDone == next.itemsTotal) {
-            lastReport = now
-            report(job)
-        }
-    }
-
-    private inline fun tryOrNull(block: () -> Unit) {
-        try {
-            block()
-        } catch (_: FileSystemException) {
-            // Best effort: what's left behind is still there to see.
-        }
+        if (meter.due(next, now)) report(job)
     }
 
     companion object {
@@ -832,6 +813,42 @@ internal class JobRun(
         const val REPORT_EVERY_MILLIS = 150L
         const val SPEED_WINDOW_MILLIS = 1_000L
         const val MILLIS_PER_SECOND = 1_000L
+    }
+}
+
+/** Times a job's progress: its speed over about the last second, and when it's next reported. */
+private class Meter {
+    private var lastReport = 0L
+    private var speedFrom = 0L to 0L
+
+    /** [progress] at [now], its speed brought up to date about once a second. */
+    fun timed(progress: Progress, now: Long): Progress {
+        val (since, bytesThen) = speedFrom
+        if (now - since < JobRun.SPEED_WINDOW_MILLIS) return progress
+        speedFrom = now to progress.bytesDone
+        val speed = (progress.bytesDone - bytesThen) * JobRun.MILLIS_PER_SECOND / (now - since)
+        return progress.copy(bytesPerSecond = speed.coerceAtLeast(0))
+    }
+
+    /**
+     * Whether [progress] is reported at [now]: not more often than it's worth, and once all's done.
+     */
+    fun due(progress: Progress, now: Long): Boolean {
+        val all = progress.itemsDone == progress.itemsTotal
+        if (now - lastReport < JobRun.REPORT_EVERY_MILLIS && !all) return false
+        lastReport = now
+        return true
+    }
+}
+
+/**
+ * Runs [block], for what's best done but needn't be: what it leaves behind is still there to see.
+ */
+private inline fun tryOrNull(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: FileSystemException) {
+        // Best effort.
     }
 }
 
