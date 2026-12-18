@@ -20,7 +20,9 @@ import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +48,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.ui.theme.KiriCorners
-import kotlinx.coroutines.flow.drop
 
 /**
  * A labelled one-line field: the label above, a hint below where one helps. A [secret] field hides
@@ -73,7 +73,9 @@ fun TansuField(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
-    val state = rememberTextFieldState(value, onValueChange)
+    val typed = rememberTypedText(value, onValueChange)
+    val state = typed.state
+    val transformation = inputTransformation?.then(typed.reporting) ?: typed.reporting
     val textStyle = typedTextStyle()
     val decorator =
         fieldDecorator(
@@ -100,7 +102,7 @@ fun TansuField(
                     .then(
                         if (dots == null) Modifier else Modifier.semantics { editableText = dots }
                     ),
-            inputTransformation = inputTransformation,
+            inputTransformation = transformation,
             textStyle = textStyle,
             keyboardOptions =
                 keyboardOptions.copy(
@@ -117,7 +119,7 @@ fun TansuField(
         BasicTextField(
             state = state,
             modifier = modifier.fillMaxWidth(),
-            inputTransformation = inputTransformation,
+            inputTransformation = transformation,
             textStyle = textStyle,
             keyboardOptions = keyboardOptions,
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -128,21 +130,38 @@ fun TansuField(
     }
 }
 
+/** A field's text, and the [reporting] that tells the screen what's typed as it's typed. */
+private class TypedText(val state: TextFieldState, val reporting: InputTransformation)
+
 /**
- * A [TextFieldState] that tells [onValueChange] what's typed, and takes [value] when something else
- * changes it.
+ * The text of a field whose screen holds it as [value]: what's typed goes to [onValueChange] at
+ * once, and [value] comes back a frame or so later, maybe behind what's been typed since. So a
+ * [value] the field reported is no change, however late it comes; only one it never reported, set
+ * from elsewhere or reshaped by the screen, replaces the text.
  */
 @Composable
-private fun rememberTextFieldState(value: String, onValueChange: (String) -> Unit): TextFieldState {
-    val state = androidx.compose.foundation.text.input.rememberTextFieldState(value)
+private fun rememberTypedText(value: String, onValueChange: (String) -> Unit): TypedText {
+    val state = rememberTextFieldState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.drop(1).collect { latestOnValueChange(it) }
+    val reported = remember { ArrayDeque<String>() }
+    val reporting = remember {
+        // Typing passes through here, and only typing: the text set below doesn't.
+        InputTransformation {
+            val text = asCharSequence().toString()
+            reported.addLast(text)
+            latestOnValueChange(text)
+        }
     }
     LaunchedEffect(value) {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+        val at = reported.indexOf(value)
+        if (at >= 0) {
+            repeat(at + 1) { reported.removeFirst() }
+        } else if (state.text.toString() != value) {
+            reported.clear()
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
     }
-    return state
+    return remember(state) { TypedText(state, reporting) }
 }
 
 @Composable
