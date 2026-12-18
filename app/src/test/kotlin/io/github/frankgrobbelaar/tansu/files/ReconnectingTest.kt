@@ -114,7 +114,7 @@ class ReconnectingTest {
             )
             assertEquals(1, opened)
             // The next call, after they all failed, tries again.
-            runCatching { sessions.use { it } }
+            val _ = runCatching { sessions.use { it } }
             assertEquals(2, opened)
         }
 
@@ -158,7 +158,7 @@ class ReconnectingTest {
             FileSystemException.Unreachable("nas")
         }
 
-        runCatching { sessions.use { it } }
+        val _ = runCatching { sessions.use { it } }
 
         assertEquals(1, opened)
     }
@@ -168,7 +168,7 @@ class ReconnectingTest {
         val refused = ConnectException("Connection refused")
         val sessions = sessions { FileSystemException.Unreachable("nas", refused) }
 
-        runCatching { sessions.use { it } }
+        val _ = runCatching { sessions.use { it } }
 
         assertEquals(1, opened)
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -217,7 +218,8 @@ private fun SftpFields(
             TansuField(
                 label = stringResource(R.string.field_port),
                 value = draft.port,
-                onValueChange = { text -> onEdit { it.copy(port = text.filter(Char::isDigit)) } },
+                onValueChange = { text -> onEdit { it.copy(port = text) } },
+                inputTransformation = DIGITS_ONLY,
                 modifier = Modifier.width(88.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
@@ -336,5 +338,12 @@ private fun SignInChoice(
                 )
             }
         }
+    }
+}
+
+/** A port is digits: anything else typed or pasted is dropped. */
+private val DIGITS_ONLY = InputTransformation {
+    if (!asCharSequence().all(Char::isDigit)) {
+        replace(0, length, asCharSequence().filter(Char::isDigit).toString())
     }
 }

@@ -301,7 +301,9 @@ class SurvivalTest {
 
         suspend fun <T> step(change: suspend () -> T): T {
             if (++steps != atStep) return change()
-            if (after) change()
+            if (after) {
+                val _ = change()
+            }
             die()
         }
 

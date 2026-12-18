@@ -11,7 +11,7 @@ val tansuVersion = providers.gradleProperty("tansu.version").get()
 
 android {
     namespace = "io.github.frankgrobbelaar.tansu"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "io.github.frankgrobbelaar.tansu"
