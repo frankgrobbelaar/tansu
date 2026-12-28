@@ -48,7 +48,7 @@ sealed interface Change {
     /** [path], where the files come from, is through. */
     @Serializable @SerialName("done") data class Done(val path: String) : Change
 
-    /** The job gave a file the name [path], in lower case: one it never replaces. */
+    /** The job gave a file the name [path], in lower case, or made that folder. */
     @Serializable @SerialName("written") data class Written(val path: String) : Change
 
     /** The file the job named [path] is gone again. */
@@ -133,7 +133,7 @@ internal class Notes(job: Job, private val note: (List<Change>) -> Unit) {
         unnoted += Change.Done(path)
     }
 
-    /** A file the job named, by its path in lower case: never one it replaces. */
+    /** A file the job named or a folder it made, by its path in lower case. */
     fun markWritten(path: String) {
         val name = path.lowercase()
         written += name
@@ -183,6 +183,11 @@ internal fun FileSystem.before(first: () -> Unit): FileSystem {
         override suspend fun delete(path: String) {
             first()
             files.delete(path)
+        }
+
+        override suspend fun setModified(path: String, modified: Long) {
+            first()
+            files.setModified(path, modified)
         }
     }
 }

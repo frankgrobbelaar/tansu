@@ -42,14 +42,18 @@ class SurvivalTest {
                 .file("/DCIM/Camera/IMG_2.jpg", "two!")
                 .file("/DCIM/Camera/Trip/IMG_3.jpg", "three")
                 .file("/DCIM/Camera/Trip/Day 2/IMG_4.jpg", "four")
+                .dated("/DCIM/Camera/IMG_1.jpg", 1_772_000_000_000)
+                .dated("/DCIM/Camera/Trip/IMG_3.jpg", 1_778_000_000_000)
                 .folderAt("/Pictures")
         val nas = MemoryFileSystem().folderAt("/Photos")
         val share = MemoryFileSystem(ignoreCase = true).folderAt("/Media")
 
-        /** Every path and what each file holds. */
+        /** Every path, and what each file holds and when it says it last changed. */
         fun state() =
             listOf(phone, nas, share).map { files ->
-                files.paths().associateWith { files.text(it) }
+                files.paths().associateWith { path ->
+                    files.text(path)?.let { it to runBlocking { files.stat(path) }?.modified }
+                }
             }
     }
 
@@ -335,6 +339,10 @@ class SurvivalTest {
 
         override suspend fun delete(path: String) = death.step { files.delete(path) }
 
+        override suspend fun setModified(path: String, modified: Long) = death.step {
+            files.setModified(path, modified)
+        }
+
         private fun counted(out: OutputStream) =
             object : FilterOutputStream(out) {
                 override fun write(b: ByteArray, off: Int, len: Int) {
@@ -367,9 +375,10 @@ class SurvivalTest {
 
     private companion object {
         /**
-         * A move of one file: its hidden file is written (1), named (2), then the original goes.
+         * A move of one file: its hidden file is written (1), dated (2) and named (3), then the
+         * original goes.
          */
-        const val BEFORE_ORIGINAL_GOES = 3
+        const val BEFORE_ORIGINAL_GOES = 4
 
         const val SIXTEEN = 16
         const val BIG = 3 * 1024 * 1024

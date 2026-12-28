@@ -67,6 +67,17 @@ class LocalFileSystemTest {
     }
 
     @Test
+    fun `a file and a folder take the date they're given`() = runTest {
+        val file = folder.newFile("film.mkv").path
+        val made = folder.newFolder("Films").path
+
+        for (path in listOf(file, made)) files.setModified(path, 1_700_000_000_000)
+
+        assertEquals(1_700_000_000_000, files.stat(file)?.modified)
+        assertEquals(1_700_000_000_000, files.stat(made)?.modified)
+    }
+
+    @Test
     fun `marks names that start with a dot as hidden`() = runTest {
         folder.newFile(".nomedia")
 

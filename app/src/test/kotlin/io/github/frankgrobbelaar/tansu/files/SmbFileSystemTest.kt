@@ -91,6 +91,21 @@ class SmbFileSystemTest {
     }
 
     @Test
+    fun `a file and a folder take the date they're given`() {
+        smb().use { files ->
+            runBlocking {
+                files.createFolder("/Dated")
+                files.write("/Dated/film.mkv").use { it.write("film".toByteArray()) }
+                files.setModified("/Dated/film.mkv", 1_700_000_000_123)
+                files.setModified("/Dated", 1_600_000_000_000)
+
+                assertEquals(1_700_000_000_123, files.list("/Dated").single().modified)
+                assertEquals(1_600_000_000_000, files.stat("/Dated")?.modified)
+            }
+        }
+    }
+
+    @Test
     fun `a wrong password is turned down`() {
         smb(password = "elm").use { files -> refusal<FileSystemException.AuthFailed>(files) }
     }
@@ -245,9 +260,10 @@ class SmbFileSystemTest {
         @BeforeClass
         @JvmStatic
         fun startSamba() {
+            // CI always has Docker: without it there, these fail rather than quietly not run.
             assumeTrue(
                 "Docker isn't available, so the Samba tests are skipped",
-                DockerClientFactory.instance().isDockerAvailable,
+                System.getenv("CI") != null || DockerClientFactory.instance().isDockerAvailable,
             )
             samba =
                 GenericContainer(DockerImageName.parse("crazymax/samba:4.23.15"))

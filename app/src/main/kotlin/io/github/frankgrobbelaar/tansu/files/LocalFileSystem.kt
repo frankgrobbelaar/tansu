@@ -21,6 +21,7 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import kotlinx.coroutines.CoroutineDispatcher
@@ -109,6 +110,14 @@ class LocalFileSystem(
 
     override suspend fun delete(path: String) {
         withContext(io) { mapErrors(path) { Files.delete(Paths.get(path)) } }
+    }
+
+    override suspend fun setModified(path: String, modified: Long) {
+        withContext(io) {
+            mapErrors(path) {
+                Files.setLastModifiedTime(Paths.get(path), FileTime.fromMillis(modified))
+            }
+        }
     }
 
     /** An entry for [file], or nothing when it vanished or can't be read since it was listed. */

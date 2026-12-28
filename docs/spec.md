@@ -63,6 +63,7 @@ A host is a tailnet name, a local name or an IP. Tailscale runs on its own; tans
   for the rest".
 - Cut within one drawer is a rename, done at once. Across drawers it copies, checks the size, then
   deletes the original.
+- What's copied or moved keeps its date: when it last changed, not when it was put there.
 
 ### 6. Manage files
 

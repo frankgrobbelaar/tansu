@@ -10,6 +10,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   pulled down to refresh.
 - "Today" and "Yesterday" stay right past midnight, where a folder left open went on saying them the
   next day. A file whose date isn't known shows none, rather than 1 Jan 1970.
+- Copied, moved and saved files and folders keep their dates, where they all said they changed the
+  moment they were copied.
 
 ## 0.5.1 - 2026-12-14
 

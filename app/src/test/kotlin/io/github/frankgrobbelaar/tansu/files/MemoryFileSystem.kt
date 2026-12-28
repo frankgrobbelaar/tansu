@@ -19,6 +19,9 @@ class MemoryFileSystem(
     private val folders = mutableSetOf(root)
     private val links = mutableMapOf<String, String>()
 
+    /** When each last changed, where that's been said; since it was, any change makes it 0. */
+    private val dates = mutableMapOf<String, Long>()
+
     /** Fails any call that touches the path, as where it comes from or goes to. */
     val failures = mutableMapOf<String, FileSystemException>()
 
@@ -62,6 +65,9 @@ class MemoryFileSystem(
         if (path != root && path !in folders) folderAt(parentOf(path))
         folders += path
     }
+
+    /** Has [path], a file or folder that's there, say it last changed at [modified]. */
+    fun dated(path: String, modified: Long) = apply { dates[path] = modified }
 
     /** Makes [path] a link to the folder [target], as SFTP shows one. */
     fun link(path: String, target: String) = apply { links[path] = target }
@@ -118,6 +124,8 @@ class MemoryFileSystem(
         // Written under the name that's there, as a case-blind file system does.
         val name = there ?: at
         files[name] = ByteArray(0)
+        if (there == null) changed(parentOf(name))
+        changed(name)
         writeGates.remove(parentOf(path))?.await()
         return object : OutputStream() {
             override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
@@ -126,6 +134,7 @@ class MemoryFileSystem(
                 if (full) throw StreamRefused(FileSystemException.NoSpace(path))
                 writes += len
                 files[name] = files.getValue(name) + b.copyOfRange(off, off + len)
+                changed(name)
             }
         }
     }
@@ -147,6 +156,7 @@ class MemoryFileSystem(
                 val grown = held.copyOf(maxOf(held.size, at + len))
                 b.copyInto(grown, at, off, off + len)
                 files[name] = grown
+                changed(name)
                 at += len
             }
         }
@@ -164,6 +174,7 @@ class MemoryFileSystem(
             }
         refusal?.let { throw it }
         folders += at
+        changed(parentOf(at))
     }
 
     override suspend fun rename(from: String, to: String, replace: Boolean) {
@@ -186,8 +197,14 @@ class MemoryFileSystem(
                 throw FileSystemException.Exists(to)
             }
             files -= there
+            changed(there)
         }
         val moved = { path: String -> real(to) + path.removePrefix(source) }
+        dates.keys
+            .filter { it == source || it.isWithin(source) }
+            .forEach { dates[moved(it)] = dates.remove(it)!! }
+        changed(parentOf(source))
+        changed(parentOf(real(to)))
         files.keys
             .filter { it == source || it.isWithin(source) }
             .forEach { files[moved(it)] = files.remove(it)!! }
@@ -210,10 +227,22 @@ class MemoryFileSystem(
             childrenOf(at).isEmpty() -> folders -= at
             else -> throw FileSystemException.Unreadable(path)
         }
+        changed(at)
+        changed(parentOf(at))
         answer(path)
     }
 
+    override suspend fun setModified(path: String, modified: Long) {
+        check(path)
+        dated(held(real(path)) ?: throw FileSystemException.NotFound(path), modified)
+    }
+
     override suspend fun nameLimit(folder: String): Int = MAX_NAME
+
+    /** [path] changed just now, which is 0 here: there's no clock. */
+    private fun changed(path: String) {
+        dates -= path
+    }
 
     /** What was done is done; the answer to it may not arrive. */
     private fun answer(path: String) {
@@ -250,7 +279,7 @@ class MemoryFileSystem(
             path = path,
             isFolder = at in folders,
             size = at?.let { files[it] }?.size?.toLong() ?: 0,
-            modified = 0,
+            modified = dates[at] ?: 0,
             isLink = path in links,
         )
     }

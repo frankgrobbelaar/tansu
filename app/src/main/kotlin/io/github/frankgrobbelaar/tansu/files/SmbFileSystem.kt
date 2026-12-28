@@ -1,7 +1,9 @@
 package io.github.frankgrobbelaar.tansu.files
 
 import com.hierynomus.msdtyp.AccessMask
+import com.hierynomus.msdtyp.FileTime
 import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.msfscc.fileinformation.FileBasicInformation
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2CreateOptions
@@ -165,6 +167,12 @@ class SmbFileSystem(
                 share.rm(target)
             }
         }
+    }
+
+    override suspend fun setModified(path: String, modified: Long) {
+        val keep = FileBasicInformation.DONT_SET
+        val dates = FileBasicInformation(keep, keep, FileTime.ofEpochMillis(modified), keep, 0)
+        onShare(path) { share -> share.setFileInformation(smbPath(path), dates) }
     }
 
     /**

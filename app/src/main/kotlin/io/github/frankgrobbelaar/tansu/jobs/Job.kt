@@ -59,7 +59,10 @@ data class Job(
     val partialAs: Stamp? = null,
     /** Where the hidden file was being renamed to, when it stopped as it was named. */
     val landing: String? = null,
-    /** Every file this job named, by its path in lower case: never one it replaces. */
+    /**
+     * Every file this job named, and every folder it made, by its path in lower case: a file it
+     * never replaces, and a folder that gets its original's date.
+     */
     val written: Set<String> = emptySet(),
     /** Part of this job's hidden names, so no other job or phone writes into them. */
     val token: String = "",

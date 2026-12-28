@@ -166,6 +166,14 @@ class SftpFileSystem(
         }
     }
 
+    override suspend fun setModified(path: String, modified: Long) {
+        val seconds = (modified / MILLIS_PER_SECOND).coerceIn(0, LATEST_SECOND)
+        onServer(path) { sftp ->
+            // SFTP 3 sets when a file was last read and changed only together.
+            sftp.setattr(path, FileAttributes.Builder().withAtimeMtime(seconds, seconds).build())
+        }
+    }
+
     override fun close() = sessions.close()
 
     /** Runs [block] on the server, off the main thread, connecting first if need be. */
@@ -284,6 +292,9 @@ class SftpFileSystem(
 }
 
 private const val MILLIS_PER_SECOND = 1000L
+
+/** The last second SFTP 3 can say, in 2106: it counts them in 32 bits. */
+private const val LATEST_SECOND = 0xFFFFFFFFL
 
 /**
  * The entry for the file listed as [name] at [path] with [listed] attributes. A link shows as what

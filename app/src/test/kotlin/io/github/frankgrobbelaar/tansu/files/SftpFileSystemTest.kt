@@ -155,6 +155,28 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a file and a folder take the date they're given, to the second`() {
+        sftp().use { files ->
+            runBlocking {
+                files.setModified("/notes.txt", 1_700_000_000_123)
+                files.setModified("/photos", 1_600_000_000_000)
+            }
+            val entries = runBlocking { files.list("/") }.associateBy { it.name }
+
+            assertEquals(1_700_000_000_000, entries.getValue("notes.txt").modified)
+            assertEquals(1_600_000_000_000, entries.getValue("photos").modified)
+        }
+    }
+
+    @Test
+    fun `a date past the last one SFTP can say becomes that one`() {
+        sftp().use { files -> runBlocking { files.setModified("/photos", 9_000_000_000_000) } }
+
+        // In 2106. Asked of the disk, as MINA can't say it.
+        assertEquals(4_294_967_295_000, File(folder.root, "photos").lastModified())
+    }
+
+    @Test
     fun `a file read can be closed twice, as any stream can`() {
         sftp().use { files ->
             val notes = runBlocking { files.read("/notes.txt") }

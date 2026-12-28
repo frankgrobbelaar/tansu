@@ -66,6 +66,12 @@ interface FileSystem {
     suspend fun delete(path: String)
 
     /**
+     * Has the file or folder at [path] say it last changed at [modified], in milliseconds since the
+     * epoch: for a copy to keep its original's date.
+     */
+    suspend fun setModified(path: String, modified: Long)
+
+    /**
      * The most bytes a name in [folder] takes, in UTF-8, when the file system says; when it
      * doesn't, a name that's too long fails only as it's given.
      */

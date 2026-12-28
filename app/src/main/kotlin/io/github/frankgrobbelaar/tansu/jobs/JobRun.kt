@@ -184,6 +184,11 @@ internal class JobRun(
         val blocked = mutableMapOf<String, Failure.Reason>()
         for ((pick, steps) in plans) {
             steps.forEach { step -> perform(step, target, blocked) }
+            // Whatever goes into a folder changes its date, so the folders this job made get their
+            // originals' now that everything's in them. One it merged into keeps its own.
+            steps
+                .filter { it is MakeFolder && it.path.lowercase() in written }
+                .forEach { retrying { target.files.keepDate(it.path, it.from.modified) } }
             if (pick.isFolder && steps.isNotEmpty()) finishFolder(pick, walked)
         }
         // A half kept from before for a file this run never reached, say one gone from where it
@@ -483,6 +488,7 @@ internal class JobRun(
     private suspend fun makeFolder(path: String, target: Side) {
         try {
             retrying { target.files.createFolder(path) }
+            notes.markWritten(path)
         } catch (e: FileSystemException.Exists) {
             // Merging into a folder that's there, or one this job made before it stopped.
             if (retrying { target.files.stat(path) }?.isFolder != true) throw e
@@ -592,6 +598,7 @@ internal class JobRun(
         val unsized = state.outside && now.size == 0L
         if (!unsized && now.size != wrote) throw FileFailed(Failure.Reason.Mismatch)
         if (start > 0) checkCarriedOn(now, hidden, wrote, target)
+        target.files.keepDate(hidden, now.modified)
         state = state.copy(asCopied = state.asCopied + (step.from.path to now.modified))
         return name(step, hidden, target)
     }
@@ -1014,6 +1021,19 @@ private fun apart(name: String, path: String, names: MutableSet<String>): String
     val free = freeName(name, isFolder = true, names)
     names += free.lowercase()
     return join(path, free)
+}
+
+/**
+ * Gives the copy at [path] its original's date, [modified], if that's known: it says when what's in
+ * it last changed, not when it was copied. Where dates can't be set it keeps the one it has.
+ */
+private suspend fun FileSystem.keepDate(path: String, modified: Long) {
+    if (modified <= 0) return
+    try {
+        setModified(path, modified)
+    } catch (e: FileSystemException) {
+        if (e is FileSystemException.Unreachable) throw e
+    }
 }
 
 /** The file at [path], open to write from [start] on; null if this file system won't. */

@@ -167,6 +167,13 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   retry by its hidden file being gone, or by the file being where it was going, so it isn't made
   twice; for the same reason a dropped connection never retries a rename by itself.
 - A folder is done once everything in it is, so a resumed or retried job passes it over.
+- A copy, a file moved to another drawer and a saved share keep their original's date
+  (`FileSystem.setModified`), so they say when they last changed rather than when they were put
+  there. A file gets it while it still has its hidden name; a folder the job made gets it once
+  everything's in it, as whatever goes into a folder changes its date, and one it merged into keeps
+  its own. Another app's shared file has a date if it's from Android's media store or an app that
+  gives out documents. Where there's no date to keep, or a server won't have one set, it's the day
+  the file came.
 - A move remembers each copy it has made until it has checked it and removed the original, so a
   move that stops in between checks that copy rather than making another. The original goes only
   as it was when copied: one that has changed since, or that turns out to be the copy itself,
