@@ -125,6 +125,7 @@ class SftpFileSystemTest {
         secret: Secret = Secret(password = "elm"),
         signIn: Server.SignIn = Server.SignIn.Password,
         sockets: SocketFactory = SocketFactory.getDefault(),
+        onAlgorithm: (HostKey) -> Unit = {},
     ) =
         SftpFileSystem(
             Server(
@@ -140,6 +141,7 @@ class SftpFileSystemTest {
             ),
             OneSecret(secret),
             sockets = sockets,
+            onAlgorithm = onAlgorithm,
         )
 
     /** Lists [path], expecting [T] to be thrown. */
@@ -263,10 +265,32 @@ class SftpFileSystemTest {
     }
 
     @Test
-    fun `a key trusted before tansu kept its kind still lets the server in`() {
-        sftp(pinned = HostKey("", hostKey.fingerprint)).use { files ->
+    fun `a key trusted before tansu kept its kind has it once the server lets tansu in`() {
+        val rsaKeys =
+            KeyPairGenerator.getInstance("RSA").apply { initialize(RSA_BITS) }.genKeyPair()
+        sshd.keyPairProvider = KeyPairProvider.wrap(rsaKeys)
+        val trusted = hostKeyOf(rsaKeys.public)
+        val told = CopyOnWriteArrayList<HostKey>()
+
+        sftp(pinned = HostKey("", trusted.fingerprint), onAlgorithm = { told += it }).use { files ->
+            assertTrue(runBlocking { files.list("/") }.any { it.name == "notes.txt" })
+
+            // The same file system asks for that kind of key first when it connects again.
+            sshd.keyPairProvider = KeyPairProvider.wrap(rsaKeys, hostKeys)
+            sshd.activeSessions.forEach { it.close(true).await() }
             assertTrue(runBlocking { files.list("/") }.any { it.name == "notes.txt" })
         }
+
+        assertEquals(listOf(trusted), told)
+    }
+
+    @Test
+    fun `a key trusted with its kind needs none filled in`() {
+        val told = CopyOnWriteArrayList<HostKey>()
+
+        sftp(onAlgorithm = { told += it }).use { files -> runBlocking { files.list("/") } }
+
+        assertEquals(emptyList<HostKey>(), told)
     }
 
     @Test

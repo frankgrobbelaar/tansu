@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Every drawer: the phone, then each server in the order it was added. A server keeps its file
- * system (and so its connection) until the server is edited or removed.
+ * Every drawer: the phone, then each server in the order it was added. A server keeps its drawer,
+ * with its file system and so its connection, until the server is edited or removed.
  */
 class Drawers(
     private val phone: Drawer,
@@ -24,7 +24,7 @@ class Drawers(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val open = mutableMapOf<String, Pair<Server, FileSystem>>()
+    private val open = mutableMapOf<String, Drawer>()
 
     val all: StateFlow<List<Drawer>> =
         servers
@@ -35,22 +35,23 @@ class Drawers(
             .stateIn(scope, SharingStarted.Eagerly, listOf(phone))
 
     private fun drawerOf(server: Server): Drawer {
-        val current = open[server.id]
-        val files =
-            if (current?.first == server) current.second
-            else {
-                current?.second?.let(::closeLater)
-                fileSystemFor(server).also { open[server.id] = server to it }
+        open[server.id]?.let { current ->
+            // Its key's algorithm is filled in from the very connection that's open, which goes on.
+            if (current.server?.copy(hostKeyAlgorithm = server.hostKeyAlgorithm) == server) {
+                return current
             }
+            closeLater(current.fileSystem)
+        }
         val kind = if (server.kind == Server.Kind.Smb) Drawer.Kind.Smb else Drawer.Kind.Sftp
-        return Drawer(server.id, server.name, kind, server.root, files, server)
+        return Drawer(server.id, server.name, kind, server.root, fileSystemFor(server), server)
+            .also { open[server.id] = it }
     }
 
     private fun closeAllBut(servers: List<Server>) {
         val kept = servers.map { it.id }.toSet()
         open.keys
             .filterNot { it in kept }
-            .forEach { id -> open.remove(id)?.second?.let(::closeLater) }
+            .forEach { id -> open.remove(id)?.let { closeLater(it.fileSystem) } }
     }
 
     /** Hangs up in the background: saying goodbye to a server is network work. */

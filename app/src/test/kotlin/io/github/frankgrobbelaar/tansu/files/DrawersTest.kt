@@ -62,6 +62,23 @@ class DrawersTest {
             assertEquals(listOf("Phone", "Home"), drawers.all.value.map { it.name })
         }
 
+    @Test
+    fun `a server's drawer stays as it is when its key's algorithm is filled in`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val trusted = home.copy(hostKey = "SHA256:abc")
+            val servers = MutableStateFlow(listOf(trusted))
+            val drawers = drawersOf(servers)
+            val before = drawers.all.value
+
+            servers.value = listOf(trusted.copy(hostKeyAlgorithm = "ssh-ed25519"))
+            assertSame(before, drawers.all.value)
+            assertFalse((before[1].fileSystem as Connection).closed)
+
+            servers.value =
+                listOf(trusted.copy(hostKey = "SHA256:new", hostKeyAlgorithm = "ssh-ed25519"))
+            assertTrue((before[1].fileSystem as Connection).closed)
+        }
+
     private fun kotlinx.coroutines.test.TestScope.drawersOf(
         servers: MutableStateFlow<List<Server>>
     ) =

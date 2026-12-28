@@ -23,7 +23,7 @@ data class Server(
     val hostKey: String = "",
     /**
      * The trusted host key's algorithm, `ssh-ed25519` say, which tansu asks the server for first;
-     * empty for a key trusted before tansu kept it.
+     * empty for a key trusted before tansu kept it, until the server has next let tansu in.
      */
     val hostKeyAlgorithm: String = "",
 ) {

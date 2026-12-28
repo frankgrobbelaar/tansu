@@ -44,13 +44,18 @@ import net.schmizz.sshj.userauth.password.PasswordUtils
  * trusted.
  *
  * @param sockets makes the connections' sockets: the system's, or a test's that breaks them.
+ * @param onAlgorithm is told the trusted key with its algorithm, once a server has let tansu in
+ *   with one trusted before tansu kept that.
  */
 class SftpFileSystem(
     private val server: Server,
     private val secrets: Secrets,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val sockets: SocketFactory = SocketFactory.getDefault(),
+    private val onAlgorithm: (HostKey) -> Unit = {},
 ) : FileSystem, Closeable {
+    /** The key the server must have, with its algorithm as soon as that's known. */
+    @Volatile private var trusted = server.trustedKey
 
     /** An SSH connection, signed in, with its SFTP channel open. */
     private class Session(val ssh: SSHClient, val sftp: SFTPClient) {
@@ -195,7 +200,7 @@ class SftpFileSystem(
     ): T = withContext(io) { sessions.use(retry) { session -> mapErrors(path) { block(session) } } }
 
     private fun connect(secret: Secret): Session {
-        val verifier = PinnedKey(server.trustedKey)
+        val verifier = PinnedKey(trusted)
         val client =
             SSHClient(sshConfig).apply {
                 socketFactory = PromptSockets(sockets)
@@ -222,6 +227,10 @@ class SftpFileSystem(
                     client.newSFTPClient().apply { sftpEngine.timeoutMs = ANSWER_TIMEOUT_MILLIS }
                 }
             connected = true
+            verifier.filledIn()?.let {
+                trusted = it
+                onAlgorithm(it)
+            }
             return Session(client, sftp)
         } finally {
             if (!connected) quietly { client.disconnect() }
@@ -602,6 +611,11 @@ private class PinnedKey(private val pinned: HostKey?) : HostKeyVerifier {
      */
     override fun findExistingAlgorithms(hostname: String, port: Int): List<String> =
         listOfNotNull(pinned?.algorithm?.takeIf { it.isNotEmpty() })
+
+    /** The pinned key with the algorithm it was presented with, if it was pinned without one. */
+    fun filledIn(): HostKey? = presented?.takeIf {
+        it.fingerprint == pinned?.fingerprint && pinned.algorithm.isEmpty()
+    }
 
     /** Why the server's key was refused, when it was. */
     fun refusal(): FileSystemException? {

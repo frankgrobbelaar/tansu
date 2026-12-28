@@ -60,6 +60,14 @@ class Servers(private val store: ServerStore, private val secrets: Secrets) : Sa
         }
     }
 
+    /** Keeps the algorithm of [key] for a server that trusts it from before tansu did that. */
+    suspend fun keepAlgorithm(serverId: String, key: HostKey) {
+        store.update(serverId) {
+            // It may have been pointed at another server, with another key, meanwhile.
+            if (it.hostKey == key.fingerprint) it.copy(hostKeyAlgorithm = key.algorithm) else it
+        }
+    }
+
     override suspend fun useShare(serverId: String, share: String) {
         store.update(serverId) { it.copy(share = share, folder = "") }
     }

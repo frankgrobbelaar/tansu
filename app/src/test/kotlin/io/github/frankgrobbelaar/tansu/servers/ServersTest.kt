@@ -73,6 +73,18 @@ class ServersTest {
     }
 
     @Test
+    fun `a key trusted without its algorithm has it filled in, unless another is by then`() =
+        runTest {
+            servers.save(home.copy(hostKey = "SHA256:abc"), Secret(password = "elm"))
+
+            servers.keepAlgorithm("home", HostKey("ssh-rsa", "SHA256:other"))
+            assertEquals(HostKey("", "SHA256:abc"), servers.find("home")?.trustedKey)
+
+            servers.keepAlgorithm("home", HostKey("ssh-ed25519", "SHA256:abc"))
+            assertEquals(HostKey("ssh-ed25519", "SHA256:abc"), servers.find("home")?.trustedKey)
+        }
+
+    @Test
     fun `using another share starts at its top, keeping the login`() = runTest {
         servers.save(nas.copy(folder = "Photos"), Secret(password = "oak"))
 

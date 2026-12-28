@@ -81,9 +81,6 @@ was still sending; with smaller things, each is fixed and tested where it can be
   looks for new ones, so copied pictures don't show in Gallery at once. Each is written under a
   hidden name and then renamed, which Android's list doesn't follow; `MediaScannerConnection` could
   tell it of them.
-- Keys trusted with 0.5.0 have no algorithm until they're trusted again, so sshj takes its own
-  order for them; saving the algorithm a server presents after a successful connect would fill it
-  in.
 - Samba shows a link to a folder as the folder itself, so a folder holding one says when something
   last changed where it leads, too, as far as a look goes.
 - Folders that changed today are sorted among themselves by the first thing from today that was

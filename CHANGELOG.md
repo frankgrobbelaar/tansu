@@ -5,6 +5,10 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+- An SFTP server whose key was trusted before 0.5.1 is known by the kind of key it has once tansu
+  has connected to it again. Adding a newer kind beside it, as an upgrade can, no longer makes tansu
+  say its key has changed.
+
 ## 0.6.0 - 2026-12-28
 
 Folders, pictures and files on servers open much sooner, and dates are right: a folder's says when

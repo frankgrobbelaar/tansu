@@ -13,6 +13,7 @@ import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Drawers
 import io.github.frankgrobbelaar.tansu.files.Fetcher
 import io.github.frankgrobbelaar.tansu.files.FileSystem
+import io.github.frankgrobbelaar.tansu.files.HostKey
 import io.github.frankgrobbelaar.tansu.files.LocalFileSystem
 import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.SftpFileSystem
@@ -33,6 +34,7 @@ import io.github.frankgrobbelaar.tansu.servers.Servers
 import io.github.frankgrobbelaar.tansu.servers.StoredSecrets
 import io.github.frankgrobbelaar.tansu.updates.Updates
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,7 +97,11 @@ class AppContainer(
         Drawers(
             phone,
             servers.all,
-            { RememberingFileSystem(fileSystemFor(it, secrets)) },
+            { server ->
+                RememberingFileSystem(
+                    fileSystemFor(server, secrets) { key -> keepAlgorithm(server.id, key) }
+                )
+            },
             scope,
         )
 
@@ -143,15 +149,30 @@ class AppContainer(
         }
     }
 
+    /** Keeps the algorithm of a server's key trusted before tansu did, on the side. */
+    private fun keepAlgorithm(serverId: String, key: HostKey) {
+        scope.launch {
+            try {
+                servers.keepAlgorithm(serverId, key)
+            } catch (_: IOException) {
+                // No room on the phone, say: the next connection tells it again.
+            }
+        }
+    }
+
     companion object {
         const val PHONE = "phone"
     }
 }
 
-private fun fileSystemFor(server: Server, secrets: Secrets): FileSystem =
+private fun fileSystemFor(
+    server: Server,
+    secrets: Secrets,
+    onAlgorithm: (HostKey) -> Unit = {},
+): FileSystem =
     when (server.kind) {
         Server.Kind.Smb -> SmbFileSystem(server, secrets)
-        Server.Kind.Sftp -> SftpFileSystem(server, secrets)
+        Server.Kind.Sftp -> SftpFileSystem(server, secrets, onAlgorithm = onAlgorithm)
     }
 
 private fun store(context: Context, name: String) = PreferenceDataStoreFactory.create {

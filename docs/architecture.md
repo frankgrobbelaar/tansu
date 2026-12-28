@@ -407,7 +407,9 @@ decrypted only to connect, never logged, and excluded from backups and device tr
 keys are pinned per server with their algorithm (`Server.hostKeyAlgorithm`), which tansu asks the
 server for first, as OpenSSH does for a host in `known_hosts`: a server that adds a kind of key
 sshj would rather have, as an upgrade or `ssh-keygen -A` can, still sends the one pinned. A key
-pinned before tansu kept its algorithm leaves sshj to its own order until a key is trusted again.
+pinned before tansu kept its algorithm leaves sshj to its own order the first time, and has it
+filled in once the server has let tansu in with it. The drawer and its connection carry on as they
+were.
 
 Adding a server checks it first: a throwaway connection lists the starting folder with the details
 as typed, and only then is anything saved. An SFTP server seen for the first time is refused with
