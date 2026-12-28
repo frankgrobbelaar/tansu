@@ -81,14 +81,19 @@ of Samba.
 
 ## Left for later
 
+- Videos and PDFs have no Share or menu at their top yet, as pictures do. Boards 4.2 and 4.3 show
+  them.
+- The time left jumps about on a slow connection, as it goes by the speed of the last second.
+- Rename opens without the keyboard: its field has to be tapped first.
 - Stopping an SFTP download before its end waits for up to 65 × 32 KiB still on its way, as the
   server answers the close after them: 1.7 seconds at 10 Mbit/s. Fewer would slow copies on fast
   links to servers far away. Going back from a picture as it comes down waits for a quarter of that,
   as pictures share Browse's connection.
 - On a Samba share, a link to an empty folder elsewhere isn't told from an empty folder of its own,
   so the folder it's in still takes on that one's date.
-- On Samba 4.11 to 4.16, an empty folder made in the same moment as the one it's in can pass for a
-  link back up to that. A copy or a move leaves it out then, saying so.
+- On Samba 4.11 to 4.16, empty folders made in the same moment can pass for one: one inside the
+  other for a link back up to it, which a copy or a move leaves out, and two side by side for a
+  folder and a link to it, which a move leaves where they are. Both say so.
 - Renaming a folder that a job is copying into fails the file it's at, and leaves the half it had
   written there, hidden.
 - A folder on its way to the phone when Android ended tansu, and then cancelled, shows in Gallery
