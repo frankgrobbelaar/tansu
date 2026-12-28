@@ -5,6 +5,7 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.forTransfer
+import io.github.frankgrobbelaar.tansu.files.whenThere
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The job queue. Jobs run one at a time, in the order they were started, and each can be paused,
@@ -57,13 +57,32 @@ class Jobs(
 
     private val unsaid = MutableStateFlow<Job?>(null)
 
-    /** The last job to finish, until a screen has said so: once, whichever of them is in front. */
+    /** The ending said last: whose, and when it was, as a job that's retried ends again. */
+    private var said: Pair<Long, Long?>? = null
+
+    /**
+     * The last job to finish, until that's been said: once, by whichever screen is in front. One
+     * that went well doesn't take the place of one that didn't.
+     */
     val finished: StateFlow<Job?> = unsaid.asStateFlow()
 
-    /** A screen has said that [job] finished. */
+    /** [job]'s ending has been said, on a screen or in a notification. */
+    @Synchronized
     fun finishedSaid(job: Job) {
-        unsaid.compareAndSet(job, null)
+        said = job.ending
+        if (unsaid.value?.ending == said) unsaid.value = null
     }
+
+    /** Has [job]'s ending said, unless it has been: a notification can be quicker than this. */
+    @Synchronized
+    private fun toBeSaid(job: Job) {
+        val waiting = unsaid.value?.takeIf { it.id != job.id && it.failures.isNotEmpty() }
+        val next = job.takeIf { it.ending != said }
+        unsaid.value = if (next?.failures.isNullOrEmpty()) waiting ?: next else next
+    }
+
+    private val Job.ending
+        get() = id to finishedAt
 
     init {
         jobs.value = broughtBack()
@@ -93,6 +112,13 @@ class Jobs(
     ): Long {
         val id = ids.incrementAndGet()
         return add(Job(id, Job.Kind.Move, picks, from, to, clashes, shown, token = token()))
+    }
+
+    /** Copies [file] to keep it: beside anything that has its name [to] where it goes. */
+    fun download(file: Entry, from: Where, to: Where): Long {
+        val id = ids.incrementAndGet()
+        val job = Job(id, Job.Kind.Copy, listOf(file), from, to, token = token(), download = true)
+        return add(job)
     }
 
     /**
@@ -244,8 +270,8 @@ class Jobs(
     }
 
     private suspend fun execute(job: Job) {
-        val source = sideOf(job.from) ?: sideWhenThere(job.from)
-        val target = job.to?.let { sideOf(it) ?: sideWhenThere(it) }
+        val source = sideOf(job.from)
+        val target = job.to?.let { sideOf(it) }
         if (source == null || (job.to != null && target == null)) {
             // The drawer was removed while the job waited.
             journal.end(job.id)
@@ -265,7 +291,7 @@ class Jobs(
             journal.begin(job)
             work.await()
             journal.end(job.id)
-            unsaid.value = run.job
+            toBeSaid(run.job)
         } catch (e: ConnectionLost) {
             paused(run.job.copy(status = Job.Status.Paused(lost = e.name)))
         } catch (e: FileSystemException) {
@@ -274,7 +300,7 @@ class Jobs(
             journal.end(job.id)
             val ended = run.job.ended(clock(), reasonOf(e))
             put(ended)
-            unsaid.value = ended
+            toBeSaid(ended)
         } catch (_: CancellationException) {
             settle(run, target, stops.remove(job.id))
             // The engine itself is shutting down: let it.
@@ -351,31 +377,21 @@ class Jobs(
             false
         }
 
-    /** A drawer's side, after a moment's wait for servers, which come after the phone at start. */
-    private suspend fun sideWhenThere(where: Where): Side? =
-        withTimeoutOrNull(DRAWERS_WAIT_MILLIS) {
-                drawers.first { list -> list.any { it.id == where.drawerId } }
-            }
-            ?.let { sideOf(where) }
-
-    private fun sideOf(where: Where): Side? =
+    private suspend fun sideOf(where: Where): Side? =
         outside[where.drawerId]
-            ?: drawers.value
-                .find { it.id == where.drawerId }
-                ?.let {
-                    Side(
-                        files = it.fileSystem.forTransfer(),
-                        remote = it.kind != Drawer.Kind.Phone,
-                        name = it.name,
-                    )
-                }
+            ?: drawers.whenThere(where.drawerId)?.let {
+                Side(
+                    files = it.fileSystem.forTransfer(),
+                    remote = it.kind != Drawer.Kind.Phone,
+                    name = it.name,
+                )
+            }
 
     private companion object {
         const val TOKEN_LENGTH = 8
 
         /** How many writes down a job's log takes before it's written afresh. */
         const val REWRITE_EVERY = 500
-        const val DRAWERS_WAIT_MILLIS = 5_000L
     }
 
     private enum class Stop {

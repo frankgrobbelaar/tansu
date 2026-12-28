@@ -12,7 +12,9 @@ import java.io.OutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -312,6 +314,52 @@ class JobsTest : JobsFixture() {
 
         jobs.finishedSaid(checkNotNull(jobs.finished.value))
         assertNull(jobs.finished.value)
+    }
+
+    @Test
+    fun `an ending said as soon as it's known isn't said again, unless it ends again`() = runTest {
+        val jobs = jobs()
+        val saying =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                jobs.all.collect { all ->
+                    all.filter { it.status == Job.Status.Done }.forEach(jobs::finishedSaid)
+                }
+            }
+        val picture = entry(phone, "/DCIM/Camera/IMG_1.jpg")
+        nas.full = true
+        val id = jobs.copy(listOf(picture), camera, photos, emptyMap())
+        advanceUntilIdle()
+        assertEquals(1, jobs.job(id).failures.size)
+        assertNull(jobs.finished.value)
+        saying.cancel()
+
+        nas.full = false
+        advanceTimeBy(1_000)
+        jobs.retry(id)
+        advanceUntilIdle()
+
+        assertEquals(id, jobs.finished.value?.id)
+    }
+
+    @Test
+    fun `an ending that went well leaves the one before that didn't to be said`() = runTest {
+        val jobs = jobs()
+        val first = entry(phone, "/DCIM/Camera/IMG_1.jpg")
+        val second = entry(phone, "/DCIM/Camera/IMG_2.jpg")
+        phone.deleteFailures[first.path] = FileSystemException.AccessDenied(first.path)
+
+        val refused = jobs.delete(listOf(first), camera)
+        val done = jobs.delete(listOf(second), camera)
+        advanceUntilIdle()
+
+        assertEquals(Job.Status.Done, jobs.job(done).status)
+        assertEquals(refused, jobs.finished.value?.id)
+
+        // Tried again, it went well: that's what there is to say of it now.
+        phone.deleteFailures.clear()
+        jobs.retry(refused)
+        advanceUntilIdle()
+        assertEquals(emptyList<Failure>(), jobs.finished.value?.failures)
     }
 
     @Test

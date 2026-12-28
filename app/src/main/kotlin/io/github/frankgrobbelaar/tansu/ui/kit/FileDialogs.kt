@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +127,8 @@ internal fun DetailsSheet(entry: Entry, folder: String, address: String, onDismi
         Column(
             modifier =
                 Modifier.fillMaxWidth()
+                    // Sideways, or with big letters, there's more than fits.
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

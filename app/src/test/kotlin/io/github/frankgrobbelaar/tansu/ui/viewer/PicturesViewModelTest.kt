@@ -1,5 +1,6 @@
 package io.github.frankgrobbelaar.tansu.ui.viewer
 
+import androidx.lifecycle.ViewModelStore
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.Fetcher
@@ -11,6 +12,8 @@ import io.github.frankgrobbelaar.tansu.ui.Notice
 import io.github.frankgrobbelaar.tansu.ui.browse.BrowseFixture
 import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,16 +32,15 @@ class PicturesViewModelTest : BrowseFixture() {
     private val shared = remembering(shelf)
     private val storage = MemoryFileSystem().folderAt("/Pictures")
 
-    private fun viewer(path: String): PicturesViewModel {
-        drawers.value =
-            listOf(
-                Drawer("phone", "Phone", Drawer.Kind.Phone, "/", storage),
-                nas.copy(fileSystem = shared),
-            )
+    /** The viewer open at [path] on the NAS, whose drawer may not be [there] yet. */
+    private fun viewer(path: String, there: Boolean = true): PicturesViewModel {
+        val phone = Drawer("phone", "Phone", Drawer.Kind.Phone, "/", storage)
+        drawers.value = listOfNotNull(phone, nas.copy(fileSystem = shared).takeIf { there })
         return PicturesViewModel(
             drawers = drawers,
             settings = settings,
             jobs = jobs,
+            notices = notices,
             fetcher = Fetcher(folder.root, io = main.dispatcher),
             key = Viewer.Picture("nas", "/Photos", path),
             compute = main.dispatcher,
@@ -108,7 +110,6 @@ class PicturesViewModelTest : BrowseFixture() {
 
         assertEquals(listOf("a.jpg", "b.jpg"), viewer.state.value.names)
         val said = viewer.state.value.notice as Notice.JobEnded
-        assertFalse(said.saved)
         assertEquals(Failure.Reason.AccessDenied, said.job.failures.single().reason)
         jobs.clearFinished()
         assertEquals(listOf("a.jpg", "b.jpg"), viewer.state.value.names)
@@ -137,7 +138,7 @@ class PicturesViewModelTest : BrowseFixture() {
         viewer.download(viewer.picture("a.jpg"))
         assertEquals("a", storage.text("/Download/a.jpg"))
         val said = viewer.state.value.notice as Notice.JobEnded
-        assertTrue(said.saved)
+        assertTrue(said.job.download)
         assertEquals("Phone › Download", said.job.to?.label)
 
         viewer.noticeShown(said)
@@ -173,6 +174,65 @@ class PicturesViewModelTest : BrowseFixture() {
         assertEquals(listOf("z.jpg", "b.jpg"), viewer.state.value.names)
         val refused = Notice.Refused(Failure.Reason.Exists, "NAS")
         assertEquals(refused, viewer.state.value.notice)
+    }
+
+    @Test
+    fun `a picture renamed to the name of one just deleted stays on show`() = runTest {
+        val viewer = viewer("/Photos/a.jpg")
+
+        viewer.delete(viewer.picture("a.jpg"))
+        viewer.rename(viewer.picture("b.jpg"), "a.jpg")
+
+        assertEquals(listOf("a.jpg"), viewer.state.value.names)
+        assertFalse(viewer.state.value.emptied)
+        assertEquals("b", shelf.text("/Photos/a.jpg"))
+    }
+
+    @Test
+    fun `a picture being renamed is left alone until that's through`() = runTest {
+        val viewer = viewer("/Photos/a.jpg")
+        val slow = CompletableDeferred<Unit>()
+        shelf.gates["/Photos/a.jpg"] = slow
+
+        viewer.rename(viewer.picture("a.jpg"), "c.jpg")
+        assertEquals(setOf("/Photos/a.jpg"), viewer.state.value.renaming)
+        slow.complete(Unit)
+
+        assertEquals(emptySet<String>(), viewer.state.value.renaming)
+        assertEquals(listOf("c.jpg", "b.jpg"), viewer.state.value.names)
+        viewer.rename(viewer.picture("c.jpg"), "b.jpg")
+        assertEquals(emptySet<String>(), viewer.state.value.renaming)
+    }
+
+    @Test
+    fun `a rename left behind is seen through, and one that's refused is said elsewhere`() =
+        runTest {
+            val viewer = viewer("/Photos/a.jpg")
+            val screen = ViewModelStore().apply { put("viewer", viewer) }
+            val slow = CompletableDeferred<Unit>()
+            shelf.gates["/Photos/a.jpg"] = slow
+            shelf.gates["/Photos/b.jpg"] = slow
+
+            viewer.rename(viewer.picture("a.jpg"), "c.jpg")
+            viewer.rename(viewer.picture("b.jpg"), "notes.txt")
+            screen.clear()
+            slow.complete(Unit)
+
+            assertEquals("a", shelf.text("/Photos/c.jpg"))
+            val refused = Notice.Refused(Failure.Reason.Exists, "NAS")
+            assertEquals(refused, notices.next.first())
+        }
+
+    @Test
+    fun `a server's pictures are waited for when tansu's brought back with one open`() = runTest {
+        val viewer = viewer("/Photos/a.jpg", there = false)
+        assertTrue(viewer.state.value.loading)
+
+        drawers.update { it + nas.copy(fileSystem = shared) }
+
+        assertEquals(listOf("a.jpg", "b.jpg"), viewer.state.value.names)
+        viewer.delete(viewer.picture("a.jpg"))
+        assertFalse(shelf.exists("/Photos/a.jpg"))
     }
 
     @Test

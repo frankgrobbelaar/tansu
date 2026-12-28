@@ -1,15 +1,18 @@
 package io.github.frankgrobbelaar.tansu.ui.viewer
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.files.Entry
@@ -40,22 +43,49 @@ internal fun PictureBar(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // One that's getting another name can't be found by the one it has.
+    val enabled = picture.path !in state.renaming
     ViewerTopBar(name = picture.name, label = state.label, onBack = onBack, modifier = modifier) {
-        IconButton(onClick = { actions.onShare(picture) }) {
-            Icon(
-                TansuIcons.Share,
-                contentDescription = stringResource(R.string.action_share),
-                tint = Light,
-            )
-        }
-        MoreMenu(picture, state.onServer, actions)
+        BarButton(
+            TansuIcons.Share,
+            R.string.action_share,
+            enabled,
+            onClick = { actions.onShare(picture) },
+        )
+        MoreMenu(picture, state.onServer, enabled, actions)
     }
 }
+
+@Composable
+private fun BarButton(
+    icon: ImageVector,
+    @StringRes label: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = Light,
+                disabledContentColor = Light.copy(alpha = DISABLED),
+            ),
+        modifier = modifier,
+    ) {
+        Icon(icon, contentDescription = stringResource(label))
+    }
+}
+
+/** How much shows of a button that can't be tapped, as in Material's own. */
+private const val DISABLED = 0.38f
 
 @Composable
 private fun MoreMenu(
     picture: Entry,
     onServer: Boolean,
+    enabled: Boolean,
     actions: PictureActions,
     modifier: Modifier = Modifier,
 ) {
@@ -67,13 +97,7 @@ private fun MoreMenu(
         }
     }
     Box(modifier = modifier) {
-        IconButton(onClick = { open = true }) {
-            Icon(
-                TansuIcons.More,
-                contentDescription = stringResource(R.string.more_options),
-                tint = Light,
-            )
-        }
+        BarButton(TansuIcons.More, R.string.more_options, enabled, onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onServer) {
                 MenuItem(TansuIcons.Download, R.string.action_download, choose(actions.onDownload))

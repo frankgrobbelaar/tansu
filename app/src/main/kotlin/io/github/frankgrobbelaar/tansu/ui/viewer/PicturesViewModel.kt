@@ -17,6 +17,7 @@ import io.github.frankgrobbelaar.tansu.files.browseOrder
 import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.files.open
 import io.github.frankgrobbelaar.tansu.files.renameOnce
+import io.github.frankgrobbelaar.tansu.files.whenThere
 import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.jobs.Where
@@ -28,6 +29,7 @@ import io.github.frankgrobbelaar.tansu.ui.fetch.Fetches
 import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +52,8 @@ data class PicturesUiState(
     val failed: Boolean = false,
     /** Every one of them has been deleted from here: there's nothing left to show. */
     val emptied: Boolean = false,
+    /** The paths of those being renamed, which are left alone until that's through. */
+    val renaming: Set<String> = emptySet(),
     /** The name of the drawer they're in, and whether it's a server's. */
     val drawer: String = "",
     val onServer: Boolean = false,
@@ -68,14 +72,15 @@ class PicturesViewModel(
     private val drawers: StateFlow<List<Drawer>>,
     private val settings: TansuSettings,
     private val jobs: Jobs,
+    private val notices: Notices,
     fetcher: Fetcher,
     private val key: Viewer.Picture,
     private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    private val drawer = drawers.value.find { it.id == key.drawerId }
+    /** The drawer they're in, once it's there. */
+    private var drawer: Drawer? = null
     private val folder = MutableStateFlow(PicturesUiState())
     private val started = MutableStateFlow(Started())
-    private val notices = Notices(jobs)
     private val fetches = Fetches(fetcher, viewModelScope, notices::refuse)
 
     val state: StateFlow<PicturesUiState> =
@@ -85,24 +90,22 @@ class PicturesViewModel(
                 all,
                 fetches,
                 notice ->
-                val going = started.deleting.values
+                val going = started.deleting.values.toSet()
                 val left = folder.pictures.filterNot { it.path in going }
                 folder.copy(
                     pictures = left,
                     emptied = left.isEmpty() && folder.pictures.isNotEmpty(),
                     job = all.firstOrNull { it.active && it.id in started.ids },
                     fetches = fetches,
-                    // Where a download went is what's worth knowing of it.
-                    notice =
-                        if (notice is Notice.JobEnded && started.isDownload(notice.job))
-                            notice.copy(saved = true)
-                        else notice,
+                    notice = notice,
                 )
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, folder.value)
 
     init {
         viewModelScope.launch {
+            val drawer = drawers.whenThere(key.drawerId)
+            this@PicturesViewModel.drawer = drawer
             folder.value =
                 if (drawer == null) PicturesUiState(loading = false, failed = true)
                 else picturesIn(drawer)
@@ -165,7 +168,7 @@ class PicturesViewModel(
         val to = join(phone.root, DOWNLOADS)
         change(phone) {
             if (phone.fileSystem.stat(to) == null) phone.fileSystem.createFolder(to)
-            val id = jobs.copy(listOf(picture), here(), phone.at(to), clashes = emptyMap())
+            val id = jobs.download(picture, here(), phone.at(to))
             started.update { it.copy(ids = it.ids + id) }
         }
     }
@@ -180,24 +183,38 @@ class PicturesViewModel(
     fun rename(picture: Entry, name: String) {
         val drawer = drawer ?: return
         val renamed = picture.copy(name = name, path = join(key.folder, name))
+        folder.update { it.copy(renaming = it.renaming + picture.path) }
         change(drawer) {
-            drawer.fileSystem.renameOnce(picture.path, renamed.path)
-            folder.update { folder ->
-                val pictures = folder.pictures.map { if (it.path == picture.path) renamed else it }
-                folder.copy(pictures = pictures)
+            try {
+                drawer.fileSystem.renameOnce(picture.path, renamed.path)
+                // The name may be that of one deleted from here before: it's this one's now.
+                started.update { it.without(renamed.path) }
+                folder.update { folder ->
+                    val others = folder.pictures.filterNot { it.path == renamed.path }
+                    folder.copy(
+                        pictures = others.map { if (it.path == picture.path) renamed else it }
+                    )
+                }
+            } finally {
+                folder.update { it.copy(renaming = it.renaming - picture.path) }
             }
         }
     }
 
     fun noticeShown(notice: Notice) = notices.said(notice)
 
-    /** Does [block] to [drawer]; a refusal is said once. */
+    /**
+     * Does [block] to [drawer], and sees it through though the user goes back meanwhile; a refusal
+     * is said once, on whichever screen that is.
+     */
     private fun change(drawer: Drawer, block: suspend () -> Unit) {
         viewModelScope.launch {
-            try {
-                block()
-            } catch (e: FileSystemException) {
-                notices.refuse(Notice.Refused(reasonOf(e), drawer.name))
+            withContext(NonCancellable) {
+                try {
+                    block()
+                } catch (e: FileSystemException) {
+                    notices.refuse(Notice.Refused(reasonOf(e), drawer.name))
+                }
             }
         }
     }
@@ -212,7 +229,8 @@ class PicturesViewModel(
         val ids: Set<Long> = emptySet(),
         val deleting: Map<Long, String> = emptyMap(),
     ) {
-        fun isDownload(job: Job) = job.kind == Job.Kind.Copy && job.id in ids
+        /** As it is once what was deleted at [path] doesn't matter any more. */
+        fun without(path: String) = copy(deleting = deleting.filterValues { it != path })
 
         /** The deletes that left their picture where it was, by what [all] the jobs say. */
         fun keptBy(all: List<Job>): Set<Long> =
@@ -233,6 +251,7 @@ class PicturesViewModel(
                     drawers = container.drawers.all,
                     settings = container.settings,
                     jobs = container.jobs,
+                    notices = container.notices,
                     fetcher = container.fetcher,
                     key = key,
                 )

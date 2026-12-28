@@ -18,16 +18,16 @@ import kotlinx.coroutines.flow.combine
 
 /** Something for a screen to say once. */
 sealed interface Notice {
-    /** [job] ended; [saved] if it was to save a file, and where that went is what to say. */
-    data class JobEnded(val job: Job, val saved: Boolean = false) : Notice
+    data class JobEnded(val job: Job) : Notice
 
     /** Something asked for there and then, such as a rename in [drawer], didn't happen, and why. */
     data class Refused(val reason: Failure.Reason, val drawer: String) : Notice
 }
 
 /**
- * What there is to say on one screen, a thing at a time: why something asked for there wasn't done,
- * and how the last of the [jobs] ended, which any screen may have said by then.
+ * What there is to say, a thing at a time, on whichever screen is in front: why something asked for
+ * wasn't done, though the screen it was asked for on may be gone by then, and how the last of the
+ * [jobs] ended.
  */
 class Notices(private val jobs: Jobs) {
     private val refused = MutableStateFlow<Notice.Refused?>(null)
@@ -70,9 +70,18 @@ internal fun NoticeEffect(
 /** What [this] says, in the words the boards use. */
 internal fun Notice.text(res: Resources): String =
     when (this) {
-        is Notice.JobEnded ->
-            if (saved && job.failures.isEmpty())
-                res.getString(R.string.saved_to, checkNotNull(job.to).label)
-            else JobWords.title(job, res) + " · " + JobWords.detail(job, res)
+        is Notice.JobEnded -> endingOf(job, res)
         is Notice.Refused -> JobWords.reason(reason, drawer, res)
     }
+
+/** How [job] ended; of a single file, why it wasn't done, or where a download of it went. */
+private fun endingOf(job: Job, res: Resources): String {
+    val file = job.picks.singleOrNull()?.takeUnless { it.isFolder }
+    val failure = job.failures.firstOrNull()
+    val to = job.to
+    return when {
+        file != null && failure != null -> JobWords.reason(failure, job, res)
+        job.download && to != null -> res.getString(R.string.saved_to, to.label)
+        else -> JobWords.title(job, res) + " · " + JobWords.detail(job, res)
+    }
+}

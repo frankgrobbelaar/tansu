@@ -27,7 +27,7 @@ class MemoryFileSystem(
     /** Fails any call that touches the path, as where it comes from or goes to. */
     val failures = mutableMapOf<String, FileSystemException>()
 
-    /** Holds the next read or listing of the path until the test completes it. */
+    /** Holds the next read, listing or rename of the path until the test completes it. */
     val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
 
     /** Every folder listed, in the order they were asked for. */
@@ -189,6 +189,7 @@ class MemoryFileSystem(
     override suspend fun rename(from: String, to: String, replace: Boolean) {
         check(from)
         check(to)
+        gates.remove(from)?.await()
         fits(to)
         moveName(from, to, replace)
         answer(to)

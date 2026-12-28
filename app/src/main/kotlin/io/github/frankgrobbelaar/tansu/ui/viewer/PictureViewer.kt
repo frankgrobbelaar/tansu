@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,7 +88,7 @@ fun PictureRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var dialog by remember { mutableStateOf<PictureDialog?>(null) }
+    var dialog by retain { mutableStateOf<PictureDialog?>(null) }
     val outside = rememberOutside(snackbar)
     val askNotifications = rememberNotificationAsk()
     val back by rememberUpdatedState(onBack)
@@ -172,11 +173,16 @@ private fun Pictures(
     modifier: Modifier = Modifier,
 ) {
     var chrome by rememberSaveable { mutableStateOf(true) }
-    val pager =
-        rememberPagerState(initialPage = state.start.coerceIn(state.pictures.indices)) {
-            state.pictures.size
-        }
-    val picture = state.pictures[pager.currentPage.coerceIn(state.pictures.indices)]
+    val pictures by rememberUpdatedState(state.pictures)
+    // The one on show, for when Android ended tansu behind it: by then there may be more of them.
+    val start = state.start.coerceIn(pictures.indices)
+    var shown by rememberSaveable { mutableStateOf(pictures[start].path) }
+    val pager = remember {
+        val place = pictures.indexOfFirst { it.path == shown }
+        PagerState(currentPage = if (place < 0) start else place) { pictures.size }
+    }
+    val picture = pictures[pager.currentPage.coerceIn(pictures.indices)]
+    LaunchedEffect(picture.path) { shown = picture.path }
     // One that's deleted while zoomed doesn't leave the next one stuck.
     var zoomed by remember(picture.path) { mutableStateOf(false) }
     // Those that are there, or can't be had.
@@ -187,13 +193,13 @@ private fun Pictures(
             // The pictures on either side get ready too, so a swipe finds them there.
             beyondViewportPageCount = 1,
             userScrollEnabled = !zoomed,
-            key = { state.pictures[it].path },
+            key = { pictures[it].path },
         ) { page ->
-            val path = state.pictures[page].path
+            val path = pictures[page].path
             val away = abs(page - pager.currentPage)
             Zoomable(onZoom = { zoomed = it }, onTap = { chrome = !chrome }) { zoom ->
                 ArrivingPicture(
-                    image = DrawerImage(drawerId, state.pictures[page]),
+                    image = DrawerImage(drawerId, pictures[page]),
                     current = away == 0,
                     // The one on show has the way to itself till it's through.
                     whole = away == 0 || path in through || (away == 1 && picture.path in through),
@@ -207,8 +213,10 @@ private fun Pictures(
         }
         Chrome(visible = chrome, modifier = Modifier.align(Alignment.BottomCenter)) {
             Column {
-                state.job?.let { UnderWay(it, actions.onOpenTransfers) }
-                PictureFoot(picture, place = pager.currentPage + 1, of = state.pictures.size)
+                state.job?.let {
+                    UnderWay(it, actions.onOpenTransfers, Modifier.windowInsetsPadding(Sides))
+                }
+                PictureFoot(picture, place = pager.currentPage + 1, of = pictures.size)
             }
         }
     }
@@ -231,6 +239,10 @@ private fun UnderWay(job: Job, onClick: () -> Unit, modifier: Modifier = Modifie
     if (rememberTakesAWhile(true, job.id.toString())) JobCard(job, onClick, modifier)
 }
 
+/** What the phone keeps on either side when it's turned: its camera, or the navigation bar. */
+private val Sides: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+
 /** Which picture this is, its size and when it was taken or last changed. */
 @Composable
 private fun PictureFoot(picture: Entry, place: Int, of: Int, modifier: Modifier = Modifier) {
@@ -240,7 +252,7 @@ private fun PictureFoot(picture: Entry, place: Int, of: Int, modifier: Modifier 
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, FootShade)))
                 .navigationBarsPadding()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .windowInsetsPadding(Sides)
                 .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp)
     ) {
         Text(

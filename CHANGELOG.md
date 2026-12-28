@@ -23,7 +23,16 @@ What changed in each version of tansu, newest first, in plain words. A release m
   folder. Where the server can't delete a link by itself, it stays, and the job says why.
 - A folder on a Samba share with a link in it to a folder elsewhere no longer takes on the dates of
   what's there.
+- Tapping the Back arrow of a picture, video or PDF twice goes back once, where it closed tansu.
+- When a single file couldn't be copied, moved or deleted, tansu says why, where it only said that it
+  couldn't be done.
 - A name on the phone can change from small letters to capitals, or back, where nothing happened.
+- A server's picture or video left open is still there after Android has ended tansu behind another
+  app, where it said it couldn't be shown.
+- Turning the phone keeps an open Rename, Delete or Details, and the copy or delete that was waiting
+  as Android asked about notifications. Details can be scrolled when they don't all fit.
+- The clock and battery over a picture, video or PDF stay light when the phone is turned right round,
+  where they went dark on dark.
 - An SFTP server whose key was trusted before 0.5.1 is known by the kind of key it has once tansu
   has connected to it again. Adding a newer kind beside it, as an upgrade can, no longer makes tansu
   say its key has changed.

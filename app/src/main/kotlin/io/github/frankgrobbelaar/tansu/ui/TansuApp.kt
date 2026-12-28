@@ -224,28 +224,28 @@ private fun screensFor(
     val keyIn: (NavKey) -> Any = { "${place.name}/$it" }
     entry<BrowseHome>(keyIn) {
         BrowseRoute(
-            onAddServer = { history.add(AddServer) },
+            onAddServer = { history.open(AddServer) },
             onEditServer = { drawer ->
                 val kind = if (drawer.kind == Drawer.Kind.Smb) Server.Kind.Smb else Server.Kind.Sftp
-                history.add(ServerForm(kind, drawer.id))
+                history.open(ServerForm(kind, drawer.id))
             },
             onOpenTransfers = onOpenTransfers,
-            onView = { history.add(it) },
+            onView = { history.open(it) },
         )
     }
     entry<Viewer.Picture>(keyIn) { key ->
         PictureRoute(
             key = key,
-            onBack = { history.removeLastOrNull() },
+            onBack = { history.leave(key) },
             onOpenTransfers = onOpenTransfers,
         )
     }
-    entry<Viewer.Video>(keyIn) { key -> VideoRoute(key, onBack = { history.removeLastOrNull() }) }
-    entry<Viewer.Pdf>(keyIn) { key -> PdfRoute(key, onBack = { history.removeLastOrNull() }) }
+    entry<Viewer.Video>(keyIn) { key -> VideoRoute(key, onBack = { history.leave(key) }) }
+    entry<Viewer.Pdf>(keyIn) { key -> PdfRoute(key, onBack = { history.leave(key) }) }
     entry<AddServer>(keyIn) {
         AddServerScreen(
-            onPick = { kind -> history.add(ServerForm(kind)) },
-            onBack = { history.removeLastOrNull() },
+            onPick = { kind -> history.open(ServerForm(kind)) },
+            onBack = { history.leave(AddServer) },
         )
     }
     entry<ServerForm>(keyIn) { key ->
@@ -254,21 +254,33 @@ private fun screensFor(
             serverId = key.serverId,
             // Saved: back to the place's first screen. Browse opens a new server's drawer.
             onDone = { history.retainAll(listOf(history.first())) },
-            onBack = { history.removeLastOrNull() },
+            onBack = { history.leave(key) },
         )
     }
-    entry<TransfersHome>(keyIn) { TransfersRoute(onOpenJob = { id -> history.add(JobDetail(id)) }) }
+    entry<TransfersHome>(keyIn) {
+        TransfersRoute(onOpenJob = { id -> history.open(JobDetail(id)) })
+    }
     entry<JobDetail>(keyIn) { key ->
-        JobRoute(id = key.id, onBack = { history.removeLastOrNull() })
+        JobRoute(id = key.id, onBack = { history.leave(key) })
     }
     entry<SettingsHome>(keyIn) {
         SettingsRoute(
-            onAddServer = { history.add(AddServer) },
-            onEditServer = { server -> history.add(ServerForm(server.kind, server.id)) },
-            onLicences = { history.add(Licences) },
+            onAddServer = { history.open(AddServer) },
+            onEditServer = { server -> history.open(ServerForm(server.kind, server.id)) },
+            onLicences = { history.open(Licences) },
         )
     }
-    entry<Licences>(keyIn) { LicencesScreen(onBack = { history.removeLastOrNull() }) }
+    entry<Licences>(keyIn) { LicencesScreen(onBack = { history.leave(Licences) }) }
+}
+
+/** Goes to [key], once: what was tapped is there for a moment longer, to be tapped again. */
+private fun NavBackStack<NavKey>.open(key: NavKey) {
+    if (lastOrNull() != key) add(key)
+}
+
+/** Goes back from [key], once: its Back is there for a moment longer too. */
+private fun NavBackStack<NavKey>.leave(key: NavKey) {
+    if (lastOrNull() == key) removeLastOrNull()
 }
 
 /** Screens change with a short, calm crossfade. */

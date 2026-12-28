@@ -8,8 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalConfiguration
 import io.github.frankgrobbelaar.tansu.Theme
 import io.github.frankgrobbelaar.tansu.appContainer
 import io.github.frankgrobbelaar.tansu.ui.theme.TansuTheme
@@ -20,17 +19,17 @@ import io.github.frankgrobbelaar.tansu.ui.theme.TansuTheme
  */
 @Composable
 fun ChosenTheme(content: @Composable () -> Unit) {
-    val choices by appContainer().settings.choices.collectAsStateWithLifecycle(initialValue = null)
-    val chosen = choices ?: return
+    val chosen = appContainer().settings.choices.collectAsKept() ?: return
     val dark =
         when (chosen.theme) {
             Theme.System -> isSystemInDarkTheme()
             Theme.Light -> false
             Theme.Dark -> true
         }
-    // The status and navigation bars' icons follow tansu's theme, not the phone's.
+    // The status and navigation bars' icons follow tansu's theme, not the phone's. They go back to
+    // the phone's with each change of its configuration, as when it's turned right round.
     val activity = LocalActivity.current as? ComponentActivity
-    DisposableEffect(activity, dark) {
+    DisposableEffect(activity, dark, LocalConfiguration.current) {
         activity?.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
             navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },

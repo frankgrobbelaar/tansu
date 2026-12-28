@@ -85,7 +85,11 @@ class TransferService : Service() {
             // itself; the service's own notification goes.
             all.find { it.id == lastBusy }
                 ?.takeUnless { container.front.shown }
-                ?.let { ending -> notifications.notify(ENDING_ID, endingNotification(ending)) }
+                ?.let { ending ->
+                    notifications.notify(ENDING_ID, endingNotification(ending))
+                    // One that Android won't show is said when tansu's next opened.
+                    if (notifications.areNotificationsEnabled()) jobs.finishedSaid(ending)
+                }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             watching = false

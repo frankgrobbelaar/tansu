@@ -33,6 +33,7 @@ import io.github.frankgrobbelaar.tansu.servers.ServerShares
 import io.github.frankgrobbelaar.tansu.servers.ServerStore
 import io.github.frankgrobbelaar.tansu.servers.Servers
 import io.github.frankgrobbelaar.tansu.servers.StoredSecrets
+import io.github.frankgrobbelaar.tansu.ui.Notices
 import io.github.frankgrobbelaar.tansu.updates.Updates
 import java.io.File
 import java.io.IOException
@@ -121,6 +122,8 @@ class AppContainer(
             },
             journal = FileJournal(File(context.filesDir, "jobs")),
         )
+
+    val notices = Notices(jobs)
 
     val clipboard = Clipboard()
 

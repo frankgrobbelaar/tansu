@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -188,6 +191,33 @@ class PictureScreenTest {
         // One that couldn't be deleted after all comes back beside it.
         state = stateOf(1, 3).copy(start = 1)
         compose.onNodeWithText("1 of 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the picture on show is still there when tansu's brought back to more of them`() {
+        val restoration = StateRestorationTester(compose)
+        var state = stateOf(2, 3, 4)
+        restoration.setContent {
+            TansuTheme { PictureScreen(state, "nas", actions, onBack = {}) }
+        }
+        swipeOn()
+        compose.onNodeWithText("3.jpg").assertIsDisplayed()
+
+        state = stateOf(1, 2, 3, 4)
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText("3.jpg").assertIsDisplayed()
+        compose.onNodeWithText("3 of 4").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a picture that's being renamed can't be shared, deleted or the like`() {
+        show { stateOf(1, 2).copy(renaming = setOf("/1.jpg")) }
+
+        compose.onNodeWithContentDescription("Share").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("More options").assertIsNotEnabled()
+        swipeOn()
+        compose.onNodeWithContentDescription("More options").assertIsEnabled()
     }
 
     @Test

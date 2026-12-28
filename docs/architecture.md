@@ -410,8 +410,20 @@ Its menu does for the picture on show what Browse does for a file picked there, 
 jobs to delete and to download, which is a copy into the phone's Download folder; `Fetches` for a
 server's picture to share or open in another app; and the dialogs in `ui/kit`. A deleted picture
 makes way for the next one at once, before its job has got to it, and comes back if it couldn't be
-deleted or that was cancelled. How a job ended is said once, by whichever screen is in front:
-`Jobs.finished` has the last one until a screen has said it.
+deleted or that was cancelled. One being renamed can't be shared or deleted until that's through, as
+neither of its names is sure to find it meanwhile.
+
+How a job ended is said once: by a notification, or by Browse or the viewer, whichever is in front.
+`Jobs.finished` has the last one until then, and one that failed isn't pushed out by a later one
+that didn't. A rename asked for in the viewer is seen through though the user goes back meanwhile,
+and what stopped it is said in Browse, as both say what's in the app's one `Notices`.
+
+Android may end tansu behind another app and bring it back with the same screen open. The servers'
+drawers come a moment after the phone's then, so a viewer waits for the one it needs (`whenThere`).
+As the phone is turned, an open dialog, and what's to be done once Android's own question is
+answered, are kept with Compose's `retain`. It lets go of all that the first frame after the turn
+doesn't ask for, so the settings nothing's drawn without are kept too (`collectAsKept`), rather than
+read again first.
 
 Grid tiles show thumbnails through the same Coil loader, with a fetcher of their own
 (`DrawerThumbnail`). A JPEG's thumbnail is the one the

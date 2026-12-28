@@ -16,6 +16,7 @@ import io.github.frankgrobbelaar.tansu.jobs.Clipboard
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.servers.SavedServers
 import io.github.frankgrobbelaar.tansu.servers.Server
+import io.github.frankgrobbelaar.tansu.ui.Notices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -77,6 +78,7 @@ open class BrowseFixture {
     protected val settings = TansuSettings(MemoryStore())
     protected val jobs =
         Jobs(drawers, CoroutineScope(SupervisorJob() + main.dispatcher), io = main.dispatcher)
+    protected val notices = Notices(jobs)
     protected val clipboard = Clipboard()
     protected var granted = true
 
@@ -87,6 +89,7 @@ open class BrowseFixture {
             servers = servers,
             settings = settings,
             jobs = jobs,
+            notices = Notices(jobs),
             clipboard = clipboard,
             fetcher = Fetcher(folder.root, io = main.dispatcher),
             savedState = saved,

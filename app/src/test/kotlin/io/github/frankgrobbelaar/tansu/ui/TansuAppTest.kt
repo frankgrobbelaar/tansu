@@ -1,11 +1,16 @@
 package io.github.frankgrobbelaar.tansu.ui
 
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import io.github.frankgrobbelaar.tansu.TestTansuApplication
 import io.github.frankgrobbelaar.tansu.ui.theme.TansuTheme
@@ -36,6 +41,38 @@ class TansuAppTest {
         compose.onNodeWithText("Transfers").performClick()
 
         compose.onNodeWithText("Nothing moving").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a button tapped twice opens its screen once`() {
+        compose.setContent { TansuTheme { TansuApp() } }
+
+        tapTwice(compose.onAllNodesWithText("Add a server").onFirst())
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithText("Transfers").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Back tapped twice goes back once`() {
+        compose.setContent { TansuTheme { TansuApp() } }
+        compose.onAllNodesWithText("Add a server").onFirst().performClick()
+
+        tapTwice(compose.onNodeWithContentDescription("Back"))
+
+        compose.onNodeWithText("Transfers").assertIsDisplayed()
+    }
+
+    /** Taps where [button] is, and there again with its screen on its way out. */
+    private fun tapTwice(button: SemanticsNodeInteraction) {
+        val there = button.fetchSemanticsNode().boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+        repeat(2) {
+            compose.onRoot().performTouchInput { click(there) }
+            compose.mainClock.advanceTimeByFrame()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
     }
 
     @Test

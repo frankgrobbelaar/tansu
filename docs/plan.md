@@ -67,7 +67,12 @@ dated by what's in them, of servers' files kept once fetched, and of the picture
 a folder's date or count could be wrong after tansu had changed it itself, that Replace could
 replace a file saved again since it was shown, that pictures left part-way held up an SFTP
 connection for seconds on a slow link, and that looking at pictures could delete what another app
-was still sending; with smaller things, each is fixed and tested where it can be.
+was still sending; with smaller things, each is fixed and tested where it can be. A twelfth, of
+links on Samba shares, of transfers' own connection and of the picture viewer's menu, found that
+deleting, moving or renaming a link on an SMB share could take what it leads to, that a folder and
+a link to it side by side couldn't be told apart, that Back tapped twice closed tansu, that a
+picture given a deleted one's name went out of sight, and that turning the phone lost an open
+dialog; with smaller things, each is fixed and tested, the links against three versions of Samba.
 
 ## Left for later
 
@@ -75,6 +80,12 @@ was still sending; with smaller things, each is fixed and tested where it can be
   server answers the close after them: 1.7 seconds at 10 Mbit/s. Fewer would slow copies on fast
   links to servers far away. Going back from a picture as it comes down waits for a quarter of that,
   as pictures share Browse's connection.
+- On a Samba share, a link to an empty folder elsewhere isn't told from an empty folder of its own,
+  so the folder it's in still takes on that one's date.
+- A folder on its way to the phone when Android ended tansu, and then cancelled, shows in Gallery
+  only once Android next looks for new pictures.
+- Pictures deleted in the viewer, but whose turn hasn't come as other jobs go first, show again if
+  it's left and opened again before that.
 
 ## Decided
 

@@ -9,9 +9,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The drawer called [id], after a moment's wait if it isn't there: servers come after the phone
+ * when tansu starts. Null for one that's been removed.
+ */
+suspend fun StateFlow<List<Drawer>>.whenThere(id: String): Drawer? =
+    withTimeoutOrNull(WAIT_MILLIS) { mapNotNull { all -> all.find { it.id == id } }.first() }
+
+private const val WAIT_MILLIS = 5_000L
 
 /**
  * Every drawer: the phone, then each server in the order it was added. A server keeps its drawer,

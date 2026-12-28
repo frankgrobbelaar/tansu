@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,12 +87,15 @@ internal fun ViewerMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Light status and navigation bar icons over a viewer's dark backdrop; the theme's after. */
+/**
+ * Light status and navigation bar icons over a viewer's dark backdrop; the theme's after. Set again
+ * when the phone's configuration changes, as the theme's are then.
+ */
 @Composable
 internal fun DarkBars() {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window, view) {
+    DisposableEffect(window, view, LocalConfiguration.current) {
         val bars = WindowCompat.getInsetsController(window, view)
         val lightStatus = bars.isAppearanceLightStatusBars
         val lightNavigation = bars.isAppearanceLightNavigationBars

@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +106,7 @@ fun BrowseRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    var dialog by remember { mutableStateOf<BrowseDialog?>(null) }
+    var dialog by retain { mutableStateOf<BrowseDialog?>(null) }
     val outside = rememberOutside(snackbar)
     val localNetwork = rememberLocalNetworkAccess()
     val askNotifications = rememberNotificationAsk()

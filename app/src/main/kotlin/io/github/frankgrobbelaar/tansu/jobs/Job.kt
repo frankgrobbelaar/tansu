@@ -70,6 +70,8 @@ data class Job(
     val token: String = "",
     /** Read from another app, which only lends its files while it shares them: no retrying. */
     val outside: Boolean = false,
+    /** A copy asked for as a download: where it went is what to say of it. */
+    val download: Boolean = false,
     /** Picks kept under a new name because the name was taken. */
     val keptBoth: Int = 0,
     @Transient val skipped: Int = 0,

@@ -46,6 +46,7 @@ import io.github.frankgrobbelaar.tansu.TansuApplication
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.whenThere
 import java.io.InputStream
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -170,12 +171,13 @@ internal class DrawerDataSource(private val drawers: StateFlow<List<Drawer>>) :
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
-        val files = drawers.value.find { it.id == dataSpec.uri.host }?.fileSystem
         val path = dataSpec.uri.path.orEmpty()
         // Media3 calls this on its own loading thread, where waiting is fine.
         val (input, size) =
-            runBlocking { files?.let { openAt(it, path, dataSpec.position) } }
-                ?: throw DataSourceException(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
+            runBlocking {
+                val drawer = drawers.whenThere(dataSpec.uri.host.orEmpty())
+                drawer?.let { openAt(it.fileSystem, path, dataSpec.position) }
+            } ?: throw DataSourceException(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
         stream = input
         left =
             if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length

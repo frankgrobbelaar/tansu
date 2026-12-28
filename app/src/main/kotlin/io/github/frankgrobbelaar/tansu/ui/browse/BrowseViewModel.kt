@@ -195,6 +195,7 @@ class BrowseViewModel(
     private val servers: SavedServers,
     private val settings: TansuSettings,
     private val jobs: Jobs,
+    private val notices: Notices,
     private val clipboard: Clipboard,
     private val fetcher: Fetcher,
     savedState: SavedStateHandle,
@@ -207,7 +208,6 @@ class BrowseViewModel(
     private val troubled = MutableStateFlow(emptySet<String>())
     private val added = MutableStateFlow<String?>(null)
     private val picked = MutableStateFlow(emptySet<String>())
-    private val notices = Notices(jobs)
     private val fetches = Fetches(fetcher, viewModelScope, notices::refuse)
     /** What the folder is searched for: one source for the search bar and the listing, kept. */
     private val search = savedState.getMutableStateFlow<String?>(SEARCH, null)
@@ -835,6 +835,7 @@ class BrowseViewModel(
                     servers = container.servers,
                     settings = container.settings,
                     jobs = container.jobs,
+                    notices = container.notices,
                     clipboard = container.clipboard,
                     fetcher = container.fetcher,
                     savedState = createSavedStateHandle(),

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -83,8 +84,9 @@ fun rememberLocalNetworkAccess(): LocalNetworkAccess {
     val context = LocalContext.current
     val activity = LocalActivity.current
     var allowed by remember { mutableStateOf(LocalNetwork.allowed(context)) }
-    var then by remember { mutableStateOf({}) }
-    var settingsIfRefused by remember { mutableStateOf(false) }
+    // Kept as the phone is turned: Android's question goes on, and the answer comes back to these.
+    var then by retain { mutableStateOf({}) }
+    var settingsIfRefused by retain { mutableStateOf(false) }
     val next by rememberUpdatedState(then)
     val request =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

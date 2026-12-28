@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.frankgrobbelaar.tansu.appContainer
 import io.github.frankgrobbelaar.tansu.ui.firstrun.FirstRunScreen
 import kotlinx.coroutines.launch
@@ -24,8 +23,7 @@ fun TansuRoot(modifier: Modifier = Modifier) {
     val container = appContainer()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val welcomeDone by
-        container.settings.welcomeDone.collectAsStateWithLifecycle(initialValue = null)
+    val welcomeDone = container.settings.welcomeDone.collectAsKept()
     var hasAccess by remember { mutableStateOf(container.storageAccess.granted()) }
 
     // Android's settings screen is another app: look again whenever tansu comes back.
