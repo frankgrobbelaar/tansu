@@ -23,6 +23,7 @@ What changed in each version of tansu, newest first, in plain words. A release m
   folder. Where the server can't delete a link by itself, it stays, and the job says why.
 - A folder on a Samba share with a link in it to a folder elsewhere no longer takes on the dates of
   what's there.
+- A name on the phone can change from small letters to capitals, or back, where nothing happened.
 - An SFTP server whose key was trusted before 0.5.1 is known by the kind of key it has once tansu
   has connected to it again. Adding a newer kind beside it, as an upgrade can, no longer makes tansu
   say its key has changed.

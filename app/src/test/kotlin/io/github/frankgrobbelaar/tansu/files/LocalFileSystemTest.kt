@@ -90,6 +90,21 @@ class LocalFileSystemTest {
     }
 
     @Test
+    fun `a name changes from small letters to big ones, and what's in a folder goes along`() =
+        runTest {
+            val photos = folder.newFolder("photos")
+            File(photos, "a.jpg").writeText("a")
+
+            files.rename("${photos.path}/a.jpg", "${photos.path}/A.jpg")
+            files.rename(photos.path, "${photos.parent}/Photos")
+
+            val renamed = files.list(folder.root.path).single()
+            assertEquals("Photos", renamed.name)
+            assertEquals(listOf("A.jpg"), files.list(renamed.path).map { it.name })
+            assertEquals("a", File(renamed.path, "A.jpg").readText())
+        }
+
+    @Test
     fun `marks names that start with a dot as hidden`() = runTest {
         folder.newFile(".nomedia")
 

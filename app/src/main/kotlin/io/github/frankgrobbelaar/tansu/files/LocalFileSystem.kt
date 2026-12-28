@@ -98,14 +98,43 @@ class LocalFileSystem(
     }
 
     override suspend fun rename(from: String, to: String, replace: Boolean) {
+        val source = Paths.get(from)
+        val target = Paths.get(to)
         withContext(io) {
             mapErrors(to) {
-                // An atomic move is one rename(2): the old file is replaced, never first removed.
-                if (replace)
-                    Files.move(Paths.get(from), Paths.get(to), StandardCopyOption.ATOMIC_MOVE)
-                else Files.move(Paths.get(from), Paths.get(to))
+                when {
+                    // An atomic move is one rename(2): the old file is replaced, never first
+                    // removed.
+                    replace -> Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+                    sameButForCase(source, target) -> recase(source, target)
+                    else -> Files.move(source, target)
+                }
             }
-            if (replace) dateAnew(Paths.get(to))
+            if (replace) dateAnew(target)
+        }
+    }
+
+    /** Whether [source] is to get the name it has in other letters, [target], big or small. */
+    private fun sameButForCase(source: Path, target: Path): Boolean =
+        source.toString().equals(target.toString(), ignoreCase = true) &&
+            Files.exists(target) &&
+            Files.isSameFile(source, target)
+
+    /**
+     * Renames [source] to [target], which the phone takes for the same name and so leaves as it is:
+     * it goes by way of another name, one that shows, should tansu be ended in between.
+     */
+    private fun recase(source: Path, target: Path) {
+        val between =
+            generateSequence(1) { it + 1 }
+                .map { source.resolveSibling("$it ${source.fileName}") }
+                .first { Files.notExists(it) }
+        Files.move(source, between)
+        try {
+            Files.move(between, target)
+        } catch (e: IOException) {
+            Files.move(between, source)
+            throw e
         }
     }
 
