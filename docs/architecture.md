@@ -389,7 +389,7 @@ closes the stream and keeps nothing.
 Each time tansu comes to the front, if a day has gone by since the last check and the check is
 on, `updates/` reads GitHub's latest release and compares its version with the installed one. The
 request names only tansu in its User-Agent. A newer version shows in Settings with the changes from
-its release notes, and a dot marks the Settings tab.
+its release notes, the first three until the rest are asked for, and a dot marks the Settings tab.
 
 A version found is kept in settings, so it's still on offer after tansu closes without asking
 GitHub again. Download and install fetches `tansu.apk` into the cache with its progress and

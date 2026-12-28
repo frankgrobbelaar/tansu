@@ -28,6 +28,10 @@
 
     <string name="update_ready">Tansu %1$s is ready</string>
     <string name="update_ready_detail">You have %1$s · a %2$s download</string>
+    <plurals name="update_more_changes">
+        <item quantity="one">%d more change</item>
+        <item quantity="other">%d more changes</item>
+    </plurals>
     <string name="update_download">Download and install</string>
     <string name="update_downloading">Downloading tansu %1$s</string>
     <string name="update_confirm_next">Android asks you to confirm next. The first time, it also asks you to let tansu install updates.</string>

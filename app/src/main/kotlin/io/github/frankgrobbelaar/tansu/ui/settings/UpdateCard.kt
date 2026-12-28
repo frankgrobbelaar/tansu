@@ -20,10 +20,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -173,11 +178,17 @@ private fun Heading(title: String, detail: String, modifier: Modifier = Modifier
     }
 }
 
-/** What's new, as the release lists it. */
+/**
+ * What's new, as the release lists it: the first few, with the rest a tap away, so Download and
+ * install is in sight however many there are.
+ */
 @Composable
 private fun Changes(changes: List<String>, modifier: Modifier = Modifier) {
+    var all by rememberSaveable(changes) { mutableStateOf(false) }
+    val shown = if (all) changes else changes.take(FEW_CHANGES)
+    val more = changes.size - shown.size
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        changes.forEach { change ->
+        shown.forEach { change ->
             Row {
                 Text(
                     text = "•",
@@ -187,8 +198,18 @@ private fun Changes(changes: List<String>, modifier: Modifier = Modifier) {
                 Text(text = change, style = MaterialTheme.typography.bodySmall)
             }
         }
+        if (more > 0) {
+            TextButton(onClick = { all = true }) {
+                Text(
+                    text = pluralStringResource(R.plurals.update_more_changes, more, more),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
     }
 }
+
+private const val FEW_CHANGES = 3
 
 @Composable
 private fun WideButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {

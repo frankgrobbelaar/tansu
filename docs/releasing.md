@@ -33,7 +33,8 @@ Android installs an update only if it's signed with the same key as the app alre
 
 ## Cutting a release
 
-1. On `main`, raise the version and move "Unreleased" in `CHANGELOG.md` under it.
+1. On `main`, raise the version and move "Unreleased" in `CHANGELOG.md` under it, with what matters
+   most first: Settings shows the first three changes of a new version, and the rest once asked.
 2. Fast-forward `release` to that commit: `git push origin main:release`.
 3. The release workflow (`.github/workflows/release.yml`) checks the version is newer than every
    release so far, writes the notes from `CHANGELOG.md` (`scripts/release-notes.mjs`), runs every

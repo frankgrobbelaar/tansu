@@ -5,6 +5,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+- Settings shows the first few changes of a new version, with the rest a tap away, so Download and
+  install is in sight without scrolling.
 - An SFTP server whose key was trusted before 0.5.1 is known by the kind of key it has once tansu
   has connected to it again. Adding a newer kind beside it, as an upgrade can, no longer makes tansu
   say its key has changed.
