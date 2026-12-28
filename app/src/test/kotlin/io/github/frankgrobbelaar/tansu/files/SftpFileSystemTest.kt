@@ -155,6 +155,29 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a big folder lists whole, each name once`() {
+        val names = (1..1_000).map { "IMG_$it.jpg" }.toSet()
+        names.forEach { File(folder.root, "photos/$it").writeText(it) }
+
+        sftp().use { files ->
+            repeat(2) {
+                val entries = runBlocking { files.list("/photos") }
+
+                assertEquals(names.size, entries.size)
+                assertEquals(names, entries.map { it.name }.toSet())
+                assertTrue(entries.all { it.size == it.name.length.toLong() })
+            }
+        }
+    }
+
+    @Test
+    fun `an empty folder lists as empty`() {
+        sftp().use { files ->
+            assertEquals(emptyList<Entry>(), runBlocking { files.list("/photos") })
+        }
+    }
+
+    @Test
     fun `a file and a folder take the date they're given, to the second`() {
         sftp().use { files ->
             runBlocking {

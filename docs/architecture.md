@@ -82,6 +82,12 @@ which Samba gives from 4.22 on. But Samba can't tell a client of a change made b
 program on the NAS itself, so a refresh could go on showing old names, sizes and dates; and smbj can
 miss what it is told. So tansu opens the folder itself, without a lease, and lists that.
 
+An SFTP folder's names are asked for several requests at a time: two, then twice as many in each
+round, up to 32, as sshfs does. A server sends about a hundred names for each, and says there are no
+more only when it's asked once more, while sshj's own `ls` waits for each answer before it asks
+again. With 40 ms there and back, `ls` took 175 ms for a small folder and 900 ms for 2,000 files;
+this takes 90 and 290.
+
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes, and for the next pieces before they're wanted, up to four at once (`ReadAhead`), so the
 round trips overlap. The first piece is asked for alone: whoever reads no further, as for the

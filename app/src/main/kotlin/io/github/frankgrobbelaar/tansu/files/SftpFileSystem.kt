@@ -12,11 +12,13 @@ import java.security.MessageDigest
 import java.security.PublicKey
 import java.util.Base64
 import java.util.EnumSet
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.schmizz.concurrent.Promise
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
@@ -25,8 +27,8 @@ import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.sftp.FileAttributes
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
+import net.schmizz.sshj.sftp.PacketType
 import net.schmizz.sshj.sftp.RemoteFile
-import net.schmizz.sshj.sftp.RemoteResourceInfo
 import net.schmizz.sshj.sftp.RenameFlags
 import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
@@ -70,7 +72,10 @@ class SftpFileSystem(
 
     override suspend fun list(path: String): List<Entry> =
         onServer(path) { sftp ->
-            sftp.ls(path).map { info -> entryOf(info, sftp) }
+            sftp.listAhead(path).map { (name, attributes) ->
+                // A link shows as what it points to, so that's looked up.
+                sftpEntryOf(name, join(path, name), attributes, sftp::statExistence)
+            }
         }
 
     override suspend fun stat(path: String): Entry? =
@@ -285,11 +290,56 @@ class SftpFileSystem(
             // half-written.
             throw runtimeFailureOf(expected, server.host, connecting)
         }
-
-    /** An entry for [info]. A link shows as what it points to, so that's looked up. */
-    private fun entryOf(info: RemoteResourceInfo, sftp: SFTPClient): Entry =
-        sftpEntryOf(info.name, info.path, info.attributes, sftp::statExistence)
 }
+
+/**
+ * The names in the folder at [path] with their attributes, asked for several requests at a time. A
+ * server sends about a hundred names for each, and that there are no more it says only when it's
+ * asked once more. sshj's own `ls` waits for each answer before it asks again: four trips to the
+ * server and back for the smallest folder, and dozens for a big one. Here two requests go out
+ * together, which does for a small folder, then twice as many each time, up to [READS_AT_ONCE]. The
+ * answer to closing the folder isn't waited for either: there's nothing in it to know.
+ */
+private fun SFTPClient.listAhead(path: String): List<Pair<String, FileAttributes>> {
+    val engine = sftpEngine
+    val charset = engine.subsystem.remoteCharset
+    fun Promise<Response, SFTPException>.answer() =
+        retrieve(engine.timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+
+    val opening = engine.newRequest(PacketType.OPENDIR).putString(path, charset)
+    val folder = engine.request(opening).answer().ensurePacketTypeIs(PacketType.HANDLE).readBytes()
+    fun ask(type: PacketType) = engine.request(engine.newRequest(type).putBytes(folder))
+
+    val found = mutableListOf<Pair<String, FileAttributes>>()
+    Closeable { ask(PacketType.CLOSE) }
+        .use {
+            var atOnce = 2
+            var more = true
+            while (more) {
+                // All of them are read, whatever one says: a server that works on several at once
+                // can say that's all in one before it sends the last names in another.
+                for (asked in List(atOnce) { ask(PacketType.READDIR) }) {
+                    val answer = asked.answer()
+                    if (answer.type == PacketType.NAME) {
+                        repeat(answer.readUInt32AsInt()) {
+                            val name = answer.readString(charset)
+                            // The line `ls -l` would show for it.
+                            answer.readString()
+                            found += name to answer.readFileAttributes()
+                        }
+                    } else if (more) {
+                        answer.ensureStatusIs(Response.StatusCode.EOF)
+                        more = false
+                    }
+                }
+                atOnce = minOf(atOnce * 2, READS_AT_ONCE)
+            }
+        }
+    return found.filterNot { (name, _) -> name == "." || name == ".." }
+}
+
+/** The most requests for a folder's names on their way at once, as sshfs has: some 3,200 names. */
+private const val READS_AT_ONCE = 32
 
 private const val MILLIS_PER_SECOND = 1000L
 
