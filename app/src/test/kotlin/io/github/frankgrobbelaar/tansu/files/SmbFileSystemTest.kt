@@ -1,16 +1,11 @@
 package io.github.frankgrobbelaar.tansu.files
 
 import com.hierynomus.smbj.SMBClient
-import io.github.frankgrobbelaar.tansu.servers.Secret
-import io.github.frankgrobbelaar.tansu.servers.Secrets
-import io.github.frankgrobbelaar.tansu.servers.Server
-import java.security.Security
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -18,41 +13,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
-import org.testcontainers.DockerClientFactory
-import org.testcontainers.containers.GenericContainer
-import org.testcontainers.containers.wait.strategy.Wait
-import org.testcontainers.images.builder.Transferable
-import org.testcontainers.utility.DockerImageName
 
-/**
- * SmbFileSystem against a real Samba server in Docker. CI always has Docker; without it, as on a
- * laptop that hasn't got it, these tests are skipped.
- */
+/** SmbFileSystem against a real Samba server, where there's Docker for one. */
 class SmbFileSystemTest {
-    private class OneSecret(val secret: Secret) : Secrets {
-        override suspend fun read(serverId: String) = secret
-
-        override suspend fun write(serverId: String, secret: Secret) = Unit
-
-        override suspend fun forget(serverId: String) = Unit
-    }
-
     private fun smb(share: String = "Media", password: String = "oak") =
-        SmbFileSystem(
-            Server(
-                id = "nas",
-                name = "NAS",
-                kind = Server.Kind.Smb,
-                host = samba.host,
-                port = samba.getMappedPort(SMB_PORT),
-                share = share,
-                username = "sam",
-            ),
-            OneSecret(Secret(password = password)),
-        )
+        samba.connect(share, password)
 
     /** Lists [path], expecting [T] to be thrown. */
     private inline fun <reified T : FileSystemException> refusal(
@@ -80,15 +47,12 @@ class SmbFileSystemTest {
         // for a change made behind it. This only tests something while it does let it.
         val offered =
             SMBClient().use { client ->
-                client
-                    .connect(samba.host, samba.getMappedPort(SMB_PORT))
-                    .connectionContext
-                    .supportsDirectoryLeasing()
+                client.connect(samba.host, samba.port).connectionContext.supportsDirectoryLeasing()
             }
         assertTrue("Samba no longer lets a listing be kept", offered)
         smb().use { files ->
             val before = runBlocking { files.list("/Inbox") }.map { it.name }
-            samba.execInContainer("touch", "/media/Inbox/new.txt")
+            samba.run("touch Inbox/new.txt")
             val after = runBlocking { files.list("/Inbox") }.map { it.name }
 
             assertEquals(listOf("old.txt"), before)
@@ -138,10 +102,10 @@ class SmbFileSystemTest {
     @Test
     fun `folders are looked into many at a time, over the one connection`() {
         val made = "2024-03-01 10:00:00"
-        val script =
+        samba.run(
             "for i in $(seq 40); do mkdir -p /media/Tree/${'$'}i/deep && cd /media/Tree/${'$'}i && " +
                 "touch -d '$made' deep/new.txt && touch -d '2020-01-01 10:00:00' deep .; done"
-        assertEquals(0, samba.execInContainer("sh", "-c", script).exitCode)
+        )
         smb().use { smb ->
             val files = RememberingFileSystem(smb)
             val found = runBlocking {
@@ -311,63 +275,33 @@ class SmbFileSystemTest {
     }
 
     companion object {
-        private const val SMB_PORT = 445
         private const val BIG = 3_000 * 1024
         private const val PART = 300 * 1024L
         private const val PRIME = 251
-
-        /** A user, and a share it can write to: the files copied in are root's. */
-        private val CONFIG =
-            """
-            auth:
-              - {user: sam, group: sam, uid: 1000, gid: 1000, password: oak}
-            share:
-              - name: Media
-                path: /media
-                readonly: no
-                guestok: no
-                validusers: sam
-                options: ["force user = root"]
-            """
-                .trimIndent()
-        private lateinit var samba: GenericContainer<*>
+        private lateinit var samba: SambaServer
 
         @BeforeClass
         @JvmStatic
         fun startSamba() {
-            // As tansu does when it starts: Android signs messages itself, and the system here
-            // can't without it.
-            Security.addProvider(BouncyCastleProvider())
-            // CI always has Docker: without it there, these fail rather than quietly not run.
-            assumeTrue(
-                "Docker isn't available, so the Samba tests are skipped",
-                System.getenv("CI") != null || DockerClientFactory.instance().isDockerAvailable,
+            // The files the server itself puts there are root's.
+            samba = SambaServer(options = listOf("force user = root"))
+            samba.run(
+                "mkdir Films Inbox && printf hello > hello.txt && printf film > Films/a.mkv && " +
+                    "printf old > Inbox/old.txt"
             )
-            samba =
-                GenericContainer(DockerImageName.parse("crazymax/samba:4.23.15"))
-                    .withExposedPorts(SMB_PORT)
-                    .withCopyToContainer(Transferable.of(CONFIG), "/data/config.yml")
-                    .withCopyToContainer(Transferable.of("hello"), "/media/hello.txt")
-                    .withCopyToContainer(Transferable.of("film"), "/media/Films/a.mkv")
-                    .withCopyToContainer(Transferable.of("old"), "/media/Inbox/old.txt")
-                    .waitingFor(Wait.forListeningPort())
-            samba.start()
             // A link back up to the folder it's in, which Samba follows, as it does by default, and
             // links to folders elsewhere.
-            samba.execInContainer(
-                "sh",
-                "-c",
-                "mkdir -p /media/Loop /media/Shelf/Plain && " +
-                    "ln -s /media/Loop /media/Loop/up && " +
-                    "touch /media/Shelf/Plain/a.txt && " +
-                    "ln -s /media/Films /media/Shelf/films && ln -s /media /media/Shelf/top",
+            samba.run(
+                "mkdir -p Loop Shelf/Plain && ln -s /media/Loop Loop/up && " +
+                    "touch Shelf/Plain/a.txt && " +
+                    "ln -s /media/Films Shelf/films && ln -s /media Shelf/top"
             )
         }
 
         @AfterClass
         @JvmStatic
         fun stopSamba() {
-            if (::samba.isInitialized) samba.stop()
+            if (::samba.isInitialized) samba.close()
         }
     }
 }

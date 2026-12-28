@@ -3,6 +3,7 @@ package io.github.frankgrobbelaar.tansu.jobs
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.OWN_FILE
 import io.github.frankgrobbelaar.tansu.files.StreamRefused
 import io.github.frankgrobbelaar.tansu.files.areBehindLink
 import io.github.frankgrobbelaar.tansu.files.isWithin
@@ -82,7 +83,7 @@ private const val HASH_RADIX = 36
  */
 private fun hiddenFor(step: CopyFile, token: String): String {
     val hash = Integer.toUnsignedString(step.from.path.hashCode(), HASH_RADIX)
-    return join(parentOf(step.path), ".tansu-$token-$hash")
+    return join(parentOf(step.path), "$OWN_FILE$token-$hash")
 }
 
 /**
@@ -143,6 +144,7 @@ internal class JobRun(
     val job: Job
         get() = state.copy(done = done.toSet(), written = written.toSet())
 
+    private val trailheads = Trailheads(this.source.files, job.picks, patience)
     private val meter = Meter()
 
     suspend fun run(): Job {
@@ -361,6 +363,10 @@ internal class JobRun(
                 listOf(Rename(pick, placement.path))
             pick.isFolder -> {
                 val trail = trailIn(pick) ?: return emptyList()
+                if (trail.fromTwin) {
+                    fail(pick, Failure.Reason.Twin)
+                    return emptyList()
+                }
                 // A picked link is followed for what's in it, but a move takes only the link.
                 if (pick.isLink && state.kind == Job.Kind.Move) walked += pick
                 walk(pick, placement.path, placement.replace, keep = pick.isLink, walked, trail)
@@ -415,24 +421,14 @@ internal class JobRun(
         return steps
     }
 
-    /**
-     * The trail in [pick]: its id, and those of the folders it's in up to the drawer's top, so a
-     * link back up to any of them isn't gone into. Only a drawer that gives folders ids is asked.
-     * Null if one of those folders can't be looked at, which fails [pick]: walked without that
-     * folder's id, a link back up to it would take everything in it along.
-     */
-    private suspend fun trailIn(pick: Entry): Trail? {
-        val looks = source.files.linksLookLikeFolders
-        val id = pick.id ?: return Trail(emptySet(), looks)
-        val above = generateSequence(parentOf(pick.path)) { if (it == "/") null else parentOf(it) }
-        return try {
-            val ids = above.toList().mapNotNull { retrying { source.files.stat(it) }?.id }
-            Trail(ids.toSet() + id, looks)
+    /** The trail in [pick]; null if what it's in can't be looked at, which fails it. */
+    private suspend fun trailIn(pick: Entry): Trail? =
+        try {
+            trailheads.trailIn(pick, goes = state.kind != Job.Kind.Copy)
         } catch (e: FileSystemException) {
             fail(pick, reasonOf(e), atSource = true)
             null
         }
-    }
 
     /**
      * What's in [folder]; null if it can't be listed, which fails it, unless this job moved it
@@ -773,7 +769,7 @@ internal class JobRun(
         for (pick in state.picks) {
             // A link goes on its own: what it points to isn't the user's to lose here.
             val going =
-                if (pick.isFolder && !pick.isLink && pick.path !in done) {
+                if (pick.isOwnFolder && pick.path !in done) {
                     trailIn(pick)?.let { inside(pick, it, list, failed) }.orEmpty()
                 } else {
                     listOf(pick)
@@ -800,11 +796,7 @@ internal class JobRun(
                 else -> {
                     progress { it.copy(current = entry.name, currentPath = entry.path) }
                     attempt(entry) {
-                        try {
-                            retrying { source.files.delete(entry.path) }
-                        } catch (_: FileSystemException.NotFound) {
-                            // Already gone, which is what deleting it was for.
-                        }
+                        retrying { source.files.deleteAlone(entry) }
                         finished(entry, bytes = entry.size)
                     }
                 }
@@ -911,6 +903,22 @@ private suspend fun FileSystem.checkFits(path: String) {
 }
 
 /**
+ * Deletes [entry] by itself. A link stays where the server can't take it away alone, as Samba can't
+ * before 4.22 if there's anything in the folder it leads to.
+ */
+private suspend fun FileSystem.deleteAlone(entry: Entry) {
+    try {
+        delete(entry.path)
+    } catch (_: FileSystemException.NotFound) {
+        // Already gone, which is what deleting it was for.
+    } catch (e: FileSystemException.Unreadable) {
+        if (!entry.isLink) throw e
+        val reason = if (entry.hasTwin) Failure.Reason.Twin else Failure.Reason.Link
+        throw FileFailed(reason, atSource = true)
+    }
+}
+
+/**
  * Runs [block], for what's best done but needn't be: what it leaves behind is still there to see.
  */
 private inline fun tryOrNull(block: () -> Unit) {
@@ -982,70 +990,6 @@ internal fun freeName(name: String, isFolder: Boolean, taken: Set<String>): Stri
         .first { it.lowercase() !in taken }
 }
 
-/**
- * Everything in [folder], files before the folders that hold them, by [list]. Links aren't gone
- * into: each goes on its own. A folder the [trail] in [folder] loops at has [failed], and so has
- * one that turns out a link: deleting what's in it would empty the folder it leads to, and Samba
- * wouldn't delete the link itself, as it sees that folder isn't empty. A folder gone already
- * counts, with all it held; one that can't be listed has [failed].
- */
-private suspend fun inside(
-    folder: Entry,
-    trail: Trail,
-    list: suspend (String) -> List<Entry>,
-    failed: (Entry, Failure.Reason) -> Unit,
-): List<Entry> {
-    val children =
-        try {
-            list(folder.path)
-        } catch (_: FileSystemException.NotFound) {
-            return listOf(folder)
-        } catch (e: FileSystemException) {
-            failed(folder, reasonOf(e))
-            return emptyList()
-        }
-    if (children.areBehindLink) {
-        failed(folder, Failure.Reason.Link)
-        return emptyList()
-    }
-    val all = mutableListOf<Entry>()
-    for (child in children) {
-        when {
-            !child.isFolder || child.isLink -> all += child
-            trail.loopsAt(child) -> failed(child, Failure.Reason.Link)
-            else -> all += inside(child, trail.into(child), list, failed)
-        }
-    }
-    return all + folder
-}
-
-/**
- * Where a walk is: in the folders with these [ids], from the drawer's top down, [depth] folders
- * below the pick. A folder that's one of them is a link back up, as Samba shows a link to a folder:
- * as the folder itself, with the folder's own id. Gone into, it would be walked round for ever.
- * Only where [linksLookLikeFolders] can that be: elsewhere a link shows as one, and isn't gone
- * into.
- */
-private class Trail(
-    private val ids: Set<String>,
-    private val linksLookLikeFolders: Boolean,
-    private val depth: Int = 0,
-) {
-    /** The trail in [folder], one of the folders where this trail is. */
-    fun into(folder: Entry) = Trail(ids + listOfNotNull(folder.id), linksLookLikeFolders, depth + 1)
-
-    /**
-     * Whether [entry], where this trail is, leads back up: it has the id of a folder on the trail,
-     * or, where links look like folders, has none and is further down than real folders go, as a
-     * link round and round on a server that gives no ids would be.
-     */
-    fun loopsAt(entry: Entry): Boolean {
-        if (!entry.isFolder) return false
-        val id = entry.id ?: return linksLookLikeFolders && depth >= JobRun.DEEPEST
-        return id in ids
-    }
-}
-
 /** A free place in [path] for a folder whose name another beside it has but for case. */
 private fun apart(name: String, path: String, names: MutableSet<String>): String {
     val free = freeName(name, isFolder = true, names)
@@ -1101,11 +1045,14 @@ private suspend fun pump(
 /** Every failure a file system can report, as the reason a file didn't make it. */
 internal fun reasonOf(e: FileSystemException): Failure.Reason =
     when (e) {
-        is FileSystemException.NotFound -> Failure.Reason.NotFound
+        is FileSystemException.NotFound,
+        // The share is gone, and what was in it with it.
+        is FileSystemException.ShareMissing -> Failure.Reason.NotFound
         is FileSystemException.AccessDenied -> Failure.Reason.AccessDenied
         is FileSystemException.NoSpace -> Failure.Reason.NoSpace
         is FileSystemException.Exists -> Failure.Reason.Exists
         is FileSystemException.NameTooLong -> Failure.Reason.NameTooLong
+        is FileSystemException.Link -> Failure.Reason.Link
         is FileSystemException.Unreadable -> Failure.Reason.Unreadable
         is FileSystemException.Unreachable -> Failure.Reason.Unreachable
         is FileSystemException.Incompatible -> Failure.Reason.Incompatible
@@ -1115,8 +1062,6 @@ internal fun reasonOf(e: FileSystemException): Failure.Reason =
         is FileSystemException.SecurityKeyNeeded,
         is FileSystemException.GuestRefused -> Failure.Reason.LoginRefused
         is FileSystemException.LetInAsGuest -> Failure.Reason.LetInAsGuest
-        // The share is gone, and what was in it with it.
-        is FileSystemException.ShareMissing -> Failure.Reason.NotFound
         is FileSystemException.HostKeyUnknown,
         is FileSystemException.HostKeyChanged -> Failure.Reason.KeyChanged
     }

@@ -63,12 +63,16 @@ interface FileSystem {
     suspend fun createFolder(path: String)
 
     /**
-     * Moves [from] to [to] within this file system. Fails with Exists if [to] is taken, in any case
-     * on the phone and SMB, unless told to [replace] the file there, in one step.
+     * Moves [from] to [to] within this file system: a link itself, not what it leads to, or fails
+     * with Link. Fails with Exists if [to] is taken, in any case on the phone and SMB, unless told
+     * to [replace] the file there, in one step.
      */
     suspend fun rename(from: String, to: String, replace: Boolean = false)
 
-    /** Deletes the file, the empty folder or the link at [path]; a link's target stays. */
+    /**
+     * Deletes the file, the empty folder or the link at [path]. A link's target stays, whatever it
+     * is: where a server can't delete the link alone, this fails, with Link if that's known.
+     */
     suspend fun delete(path: String)
 
     /**
@@ -126,6 +130,11 @@ data class Entry(
      * as a folder, as Samba does.
      */
     @Transient val isBehindLink: Boolean = false,
+    /**
+     * A folder beside it is this very one, under another name: one of the two is a link to the
+     * other, as Samba shows it, and nothing says which.
+     */
+    @Transient val hasTwin: Boolean = false,
 ) {
     val isHidden: Boolean
         get() = isHiddenName(name)
@@ -145,6 +154,9 @@ val List<Entry>.areBehindLink: Boolean
 
 /** Names starting with a dot are hidden, as on Linux and Android. */
 internal fun isHiddenName(name: String) = name.startsWith(".")
+
+/** What the names of tansu's own files start with: a copy's, until it's whole. */
+internal const val OWN_FILE = ".tansu-"
 
 /**
  * A stream's failure that waiting won't fix, such as a full disk, as opposed to a dropped
@@ -276,6 +288,12 @@ sealed class FileSystemException(message: String, cause: Throwable? = null) :
         FileSystemException("Connecting to $host failed unexpectedly", cause) {
         val detail: String = detailOf(cause)
     }
+
+    /**
+     * What's there is a link, and the server would have done what was asked to what it leads to, as
+     * Samba 4.20 and 4.21 would delete or rename that instead.
+     */
+    class Link(path: String) : FileSystemException("A link at $path")
 
     /** The name is longer than the file system takes: on the phone, more than 255 bytes. */
     class NameTooLong(path: String) : FileSystemException("Name too long: $path")

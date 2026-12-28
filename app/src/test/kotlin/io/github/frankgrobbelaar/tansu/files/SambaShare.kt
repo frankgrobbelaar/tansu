@@ -6,12 +6,16 @@ import java.io.InputStream
  * [real] as Samba shares it, with its default `follow symlinks = yes`: a link to a folder lists as
  * that folder, with the folder's own id, so nothing tells the two apart, and what's in the link is
  * what's in the folder. Samba asks whether a folder is empty, before deleting it, through a link
- * too, so a link to a folder with anything in it can't be deleted, nor can a folder holding a link.
- * Ids are where folders really are, and tell what's behind a link to another place; [ids] false
- * gives none, as some servers do.
+ * too, so a link to a folder with anything in it can't be deleted, unless it [takesLinks] away by
+ * themselves, as Samba does from 4.22 on. Nor can a folder holding a link. Ids are where folders
+ * really are, and tell what's behind a link to another place; [ids] false gives none, as some
+ * servers do.
  */
-class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = true) :
-    FileSystem by real {
+class SambaShare(
+    private val real: MemoryFileSystem,
+    private val ids: Boolean = true,
+    private val takesLinks: Boolean = false,
+) : FileSystem by real {
     /** Each link, where it really is, to the folder it points to. */
     private val links = mutableMapOf<String, String>()
 
@@ -35,7 +39,14 @@ class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = 
                 .map { (link, target) ->
                     shown(checkNotNull(real.stat(target)), join(path, nameOf(link)), target)
                 }
-        return (inside + linked).map { it.copy(isBehindLink = behindLink) }
+        val all = inside + linked
+        val times = all.groupingBy { it.id }.eachCount()
+        return all.map {
+            it.copy(
+                isBehindLink = behindLink,
+                hasTwin = it.id != null && times.getValue(it.id) > 1,
+            )
+        }
     }
 
     override suspend fun stat(path: String): Entry? =
@@ -46,6 +57,7 @@ class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = 
 
     override suspend fun delete(path: String) {
         val at = join(resolved(parentOf(path)), nameOf(path))
+        if (takesLinks && links.remove(at) != null) return
         val folder = links[at] ?: at
         val holds = links.keys.any { parentOf(it) == folder }
         // STATUS_DIRECTORY_NOT_EMPTY, which tansu has as a file it couldn't read or write.

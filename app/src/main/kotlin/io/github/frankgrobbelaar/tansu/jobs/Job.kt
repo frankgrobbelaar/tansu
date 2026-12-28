@@ -212,11 +212,13 @@ data class Failure(
         Mismatch,
         /** A link inside a folder points somewhere else entirely, so it's left where it is. */
         Link,
+        /** One of it and another beside it is a link to the other, and nothing says which. */
+        Twin,
         /** The name is longer than where it's going takes, and a file manager doesn't rename. */
         NameTooLong;
 
         /** Whether trying again could go differently. */
         val retryable: Boolean
-            get() = this != IntoItself && this != Link && this != NameTooLong
+            get() = this !in setOf(IntoItself, Link, Twin, NameTooLong)
     }
 }

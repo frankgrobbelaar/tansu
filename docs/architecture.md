@@ -139,8 +139,24 @@ in. Samba shows a link to a folder as the folder itself, with the folder's own f
 to one above where it began. A link to a folder elsewhere shows only from the inside: the `..` in
 its listing is the folder that one is really in, not the one the link is in, so what's listed there
 is marked (`SmbLinks`, `Entry.isBehindLink`). That's believed only of a server that has been right
-about a folder's `..` before, as some give none, or one that means nothing. A link to a folder right
-beside it can't be told that way.
+about a folder's `..`, as some give none, or one that means nothing. If that hasn't come up yet, as
+when a job goes on after Android ended tansu, the server is put to the test with a few folders
+first. A link to a folder right beside it can't be told that way: the two list as one folder under
+two names, with the same id and dates, so both are marked (`Entry.hasTwin`), and nothing says which
+of them is the link.
+
+Deleting and renaming are for the link itself, never for what it leads to. On SMB that takes some
+care (`SmbFileSystem.onItself`), as servers go about a link in four ways:
+
+- Windows, and Samba from 4.22 on, open the link itself when asked to (`FILE_OPEN_REPARSE_POINT`).
+- Samba 4.20 and 4.21 open what the link leads to, whatever they're asked. Tansu asks what they call
+  what they opened: if that's something else, the link is left as it is (`FileSystemException.Link`).
+- Samba before 4.20 goes by the name it's given, so the link goes. If it leads to a folder, though,
+  Samba won't delete it unless that folder is empty.
+- With `wide links` on, so links may lead out of the share, any Samba goes by the name, and won't
+  delete a link to a folder at all.
+
+`SambaVersionsTest` has all four, but for Windows, against real servers.
 
 An SMB share that isn't there comes with the shares the server does have: Browse offers them in
 place of the missing one, and saves the one tapped as the drawer's share, opening it at its top,
@@ -296,19 +312,21 @@ isn't said until the server is next needed: nobody asked for the look.
   drops now and then keeps going, then the job pauses and says which server it lost. How far it got
   stays on show meanwhile, and only its speed drops. Cancelling, even a paused job, deletes the file
   half written; finished files stay.
-- Links are never gone through to delete or move what they point to. A picked link is followed for
-  what's in it, and a move removes only the link; links inside a folder are left. A walk keeps the
-  ids of the folders it's in, from the drawer's top down, so a folder with one of those ids, a Samba
-  link back up, fails as a link and stays, rather than being walked round for ever or taking the
-  folders above the pick along. It isn't deleted on its own, which Samba refuses anyway: it asks
-  whether the folder the link leads to is empty, and it isn't. A pick whose folders above can't be
-  looked at fails, rather than being walked without their ids. On SMB
-  (`FileSystem.linksLookLikeFolders`), a folder without an id more than 32 folders below the pick
-  counts as such a link too, for a server that gives no ids; the phone and SFTP show a link as one,
-  so a walk there goes as deep as the folders do. A Samba link to a folder elsewhere turns out one
-  as the walk lists it: a delete or a move leaves it where it is and says so, whether it was picked
-  or is in a folder that was, as going on would empty the folder it leads to. A copy takes what it
-  shows, as the folder it looks like.
+- Links are never gone through to delete or move what they point to. A delete takes a link by
+  itself, and where the server can't, the link stays and the job says why. A picked link is followed
+  for what's in it, and a move removes only the link; links inside a moved folder are left.
+- A Samba link looks like the folder it leads to, so a walk has to tell it from one
+  (`jobs/Trail.kt`). It keeps the ids of the folders it's in, from the drawer's top down: a folder
+  with one of those ids is a link back up, which would be walked round for ever, or take the folders
+  above the pick along. A pick whose folders above can't be looked at fails, rather than being walked
+  without their ids. On SMB (`FileSystem.linksLookLikeFolders`), a folder without an id more than 32
+  folders below the pick counts as such a link too, for a server that gives no ids; the phone and
+  SFTP show a link as one, so a walk there goes as deep as the folders do. A link to a folder
+  elsewhere turns out one as the walk lists it, as going on would empty the folder it leads to. A
+  copy takes what that shows, as the folder it looks like.
+- A pick with a twin beside it, one of the two a link to the other, isn't gone into to delete or move
+  it. A delete tries it as a link, by itself, which a server refuses if it's the folder; the job then
+  says that tansu can't tell the two apart. With both picked, both go.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

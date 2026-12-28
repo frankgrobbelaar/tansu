@@ -153,6 +153,97 @@ class SambaLinksTest : JobsFixture() {
     }
 
     @Test
+    fun `a server that can takes the links away alone, leaving all they lead to`() = runTest {
+        takeLinksAlone()
+        linkElsewhere()
+        samba.link("/Media/Album/again", "/Media/Album")
+        val jobs = jobs()
+
+        val id = jobs.delete(listOf(album()), media)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+        assertEquals(setOf("/Media", "/Other", "/Other/keep.txt"), samba.paths())
+    }
+
+    @Test
+    fun `a link picked itself goes alone from a server that can take one away`() = runTest {
+        takeLinksAlone()
+        linkElsewhere()
+        val from = Where("share", "/Media/Album", "Share", "Share › Media › Album")
+        val jobs = jobs()
+
+        val id = jobs.delete(listOf(checkNotNull(samba.stat(ELSEWHERE))), from)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+        assertEquals(
+            setOf("/Media", "/Media/Album", "/Media/Album/a.jpg", "/Other", "/Other/keep.txt"),
+            samba.paths(),
+        )
+    }
+
+    @Test
+    fun `a folder and a link to it right beside it both stay, as nothing tells them apart`() =
+        runTest {
+            samba.link(LATEST, "/Media/Album")
+            val latest = checkNotNull(samba.stat(LATEST))
+            val before = samba.paths()
+            val jobs = jobs()
+
+            val folder = jobs.delete(listOf(album()), media)
+            val link = jobs.delete(listOf(latest), media)
+            val move = jobs.move(listOf(latest), media, photos, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(listOf("/Media/Album" to Failure.Reason.Twin), failures(jobs.job(folder)))
+            assertEquals(listOf(LATEST to Failure.Reason.Twin), failures(jobs.job(link)))
+            assertEquals(listOf(LATEST to Failure.Reason.Twin), failures(jobs.job(move)))
+            assertEquals(before, samba.paths())
+            assertEquals(setOf("/Photos"), nas.paths())
+        }
+
+    @Test
+    fun `a link to the folder beside it goes alone from a server that can take one away`() =
+        runTest {
+            takeLinksAlone()
+            samba.link(LATEST, "/Media/Album")
+            val jobs = jobs()
+
+            val id = jobs.delete(listOf(checkNotNull(samba.stat(LATEST))), media)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+            assertEquals(setOf("/Media", "/Media/Album", "/Media/Album/a.jpg"), samba.paths())
+        }
+
+    @Test
+    fun `a folder deleted along with the link to it beside it goes, whichever comes first`() =
+        runTest {
+            samba.link(LATEST, "/Media/Album")
+            val picks = listOf(checkNotNull(samba.stat(LATEST)), album())
+            val jobs = jobs()
+
+            val id = jobs.delete(picks, media)
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+            assertEquals(setOf("/Media"), samba.paths())
+        }
+
+    @Test
+    fun `a folder copies with a link to it right beside it`() = runTest {
+        samba.link(LATEST, "/Media/Album")
+        val jobs = jobs()
+
+        val id = jobs.copy(listOf(album()), media, photos, emptyMap())
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+        assertEquals("a", nas.text("/Photos/Album/a.jpg"))
+    }
+
+    @Test
     fun `a link that shows as one is still followed when it's picked to move, and only it goes`() =
         runTest {
             // A junction on a Windows share: what's in it says so from the inside too.
@@ -255,6 +346,12 @@ class SambaLinksTest : JobsFixture() {
         samba.link(ELSEWHERE, "/Other")
     }
 
+    /** Has the share be one whose server takes a link away on its own. */
+    private fun takeLinksAlone() {
+        samba = SambaShare(share, takesLinks = true)
+        use(samba)
+    }
+
     /** Has the share's drawer show [files]. */
     private fun use(files: FileSystem) {
         drawers.value =
@@ -274,5 +371,8 @@ class SambaLinksTest : JobsFixture() {
 
         /** A link to a folder outside Album, in it. */
         const val ELSEWHERE = "/Media/Album/other"
+
+        /** A link to Album, right beside it. */
+        const val LATEST = "/Media/latest"
     }
 }

@@ -478,8 +478,8 @@ private fun ServerFormUiState.withRefusal(
         is FileSystemException.Unreadable,
         is FileSystemException.Exists,
         is FileSystemException.NoSpace,
-        is FileSystemException.NameTooLong ->
-            filling.copy(failure = ServerFormUiState.Failure.Unreadable)
+        is FileSystemException.NameTooLong,
+        is FileSystemException.Link -> filling.copy(failure = ServerFormUiState.Failure.Unreadable)
         is FileSystemException.SecurityKeyNeeded ->
             filling.copy(failure = ServerFormUiState.Failure.SecurityKey)
         is FileSystemException.Incompatible ->

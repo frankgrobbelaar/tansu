@@ -874,7 +874,8 @@ private fun problemOf(e: FileSystemException): BrowseUiState.Problem =
         is FileSystemException.Unreadable,
         is FileSystemException.Exists,
         is FileSystemException.NoSpace,
-        is FileSystemException.NameTooLong -> BrowseUiState.Problem.Unreadable
+        is FileSystemException.NameTooLong,
+        is FileSystemException.Link -> BrowseUiState.Problem.Unreadable
         is FileSystemException.Unreachable -> BrowseUiState.Problem.Unreachable(e.host, e.why)
         is FileSystemException.AuthFailed,
         is FileSystemException.BadKey,
