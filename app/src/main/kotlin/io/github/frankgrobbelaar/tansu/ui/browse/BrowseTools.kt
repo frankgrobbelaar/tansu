@@ -7,17 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -31,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -39,9 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.jobs.Held
-import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.ui.format.Human
-import io.github.frankgrobbelaar.tansu.ui.format.JobWords
+import io.github.frankgrobbelaar.tansu.ui.kit.MenuItem
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
 import io.github.frankgrobbelaar.tansu.ui.theme.KiriCorners
 
@@ -132,30 +127,21 @@ private fun MoreActions(single: Boolean, actions: SelectionActions, modifier: Mo
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (single) {
-                MenuAction(TansuIcons.Rename, R.string.action_rename) {
+                MenuItem(TansuIcons.Rename, R.string.action_rename) {
                     open = false
                     actions.onRename()
                 }
-                MenuAction(TansuIcons.Info, R.string.action_details) {
+                MenuItem(TansuIcons.Info, R.string.action_details) {
                     open = false
                     actions.onDetails()
                 }
             }
-            MenuAction(TansuIcons.OpenOutside, R.string.action_open_outside) {
+            MenuItem(TansuIcons.OpenOutside, R.string.action_open_outside) {
                 open = false
                 actions.onOpenOutside()
             }
         }
     }
-}
-
-@Composable
-private fun MenuAction(icon: ImageVector, label: Int, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(label)) },
-        onClick = onClick,
-        leadingIcon = { Icon(icon, contentDescription = null) },
-    )
 }
 
 @Composable
@@ -243,43 +229,6 @@ internal fun PasteBar(
                 ),
         ) {
             Text(stringResource(R.string.paste_here))
-        }
-    }
-}
-
-/** The job under way, at the foot of Browse: what, how far, how long. Tap for Transfers. */
-@Composable
-internal fun JobCard(job: Job, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val resources = LocalResources.current
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .clip(KiriCorners.Card)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = JobWords.title(job, resources),
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = JobWords.detail(job, resources),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (job.progress.counting) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(4.dp))
-        } else {
-            LinearProgressIndicator(
-                progress = { job.progress.fraction },
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-            )
         }
     }
 }

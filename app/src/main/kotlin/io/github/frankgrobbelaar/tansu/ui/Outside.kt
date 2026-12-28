@@ -1,4 +1,4 @@
-package io.github.frankgrobbelaar.tansu.ui.browse
+package io.github.frankgrobbelaar.tansu.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -6,9 +6,44 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.webkit.MimeTypeMap
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import io.github.frankgrobbelaar.tansu.R
 import java.io.File
+import kotlinx.coroutines.launch
+
+/** Handing files to other apps, saying so on [snackbar] when no app takes one. */
+@Composable
+internal fun rememberOutside(snackbar: SnackbarHostState): Outside {
+    val scope = rememberCoroutineScope()
+    return Outside(
+        context = LocalContext.current,
+        say = { text -> scope.launch { snackbar.showSnackbar(text) } },
+        noApp = stringResource(R.string.browse_no_app),
+        chooser = stringResource(R.string.share_chooser),
+    )
+}
+
+/** Handing files to other apps, and what to say when that can't be done. */
+internal class Outside(
+    val context: Context,
+    val say: (String) -> Unit,
+    val noApp: String,
+    val chooser: String,
+) {
+    fun open(file: File) {
+        if (!openOutside(context, file)) say(noApp)
+    }
+
+    fun share(files: List<File>) {
+        shareOutside(context, files, chooser)
+    }
+}
 
 /** Hands a file on the phone to the app Android picks for it. False when no app takes it. */
 fun openOutside(context: Context, file: File): Boolean {

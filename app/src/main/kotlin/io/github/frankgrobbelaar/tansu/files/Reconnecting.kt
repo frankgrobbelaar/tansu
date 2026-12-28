@@ -126,3 +126,34 @@ internal class Reconnecting<S : Any>(
         private const val NANOS_PER_MILLI = 1_000_000L
     }
 }
+
+/**
+ * Makes the folder at [path] with [make], which mustn't be tried again by itself: made, with only
+ * its answer lost, its second go would say it's there. So when the answer is lost, a folder there
+ * now counts as made, and only otherwise is it made once more.
+ */
+internal suspend fun FileSystem.madeOnce(path: String, make: suspend () -> Unit) {
+    try {
+        make()
+    } catch (_: FileSystemException.Unreachable) {
+        if (stat(path)?.isFolder != true) make()
+    }
+}
+
+/**
+ * Renames [from] to [to]. When the connection drops, whether it went through is looked up: it's
+ * done if it did, and tried once more if it plainly didn't, as on a connection that had died.
+ */
+internal suspend fun FileSystem.renameOnce(from: String, to: String) {
+    try {
+        rename(from, to)
+    } catch (e: FileSystemException.Unreachable) {
+        val left = stat(from) != null
+        val there = stat(to) != null
+        when {
+            there && !left -> Unit
+            left && !there -> rename(from, to)
+            else -> throw e
+        }
+    }
+}

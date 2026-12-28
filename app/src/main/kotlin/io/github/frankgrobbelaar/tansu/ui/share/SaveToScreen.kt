@@ -37,13 +37,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.frankgrobbelaar.tansu.R
-import io.github.frankgrobbelaar.tansu.ui.browse.NameDialog
 import io.github.frankgrobbelaar.tansu.ui.format.Human
 import io.github.frankgrobbelaar.tansu.ui.format.rememberToday
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
 import io.github.frankgrobbelaar.tansu.ui.kit.EmptyState
 import io.github.frankgrobbelaar.tansu.ui.kit.FileRow
 import io.github.frankgrobbelaar.tansu.ui.kit.InSight
+import io.github.frankgrobbelaar.tansu.ui.kit.NameDialog
 import io.github.frankgrobbelaar.tansu.ui.kit.PathBar
 import io.github.frankgrobbelaar.tansu.ui.kit.PlaceKept
 import io.github.frankgrobbelaar.tansu.ui.kit.StaysPut

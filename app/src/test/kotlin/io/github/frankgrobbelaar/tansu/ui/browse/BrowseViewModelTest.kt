@@ -18,6 +18,7 @@ import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.jobs.JobRun
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.jobs.Where
+import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -666,10 +667,10 @@ class BrowseViewModelTest : BrowseFixture() {
         val browse = viewModel()
         browse.state.test {
             browse.select("nas")
-            browse.fetch(listOf(serverFiles.stat("/notes.md")!!), BrowseUiState.Purpose.Open)
+            browse.fetch(listOf(serverFiles.stat("/notes.md")!!), Purpose.Open)
 
             val fetched = expectMostRecentItem().fetched
-            assertEquals(BrowseUiState.Purpose.Open, fetched?.purpose)
+            assertEquals(Purpose.Open, fetched?.purpose)
             assertEquals("hello", fetched?.files?.single()?.readText())
 
             browse.fetchedHandled()

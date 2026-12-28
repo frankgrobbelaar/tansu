@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.frankgrobbelaar.tansu.appContainer
-import io.github.frankgrobbelaar.tansu.ui.browse.openAllFilesAccess
 import io.github.frankgrobbelaar.tansu.ui.firstrun.FirstRunScreen
 import kotlinx.coroutines.launch
 

@@ -56,10 +56,10 @@ import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.Theme
 import io.github.frankgrobbelaar.tansu.servers.Server
 import io.github.frankgrobbelaar.tansu.ui.browse.SortSheet
-import io.github.frankgrobbelaar.tansu.ui.browse.installUpdate
 import io.github.frankgrobbelaar.tansu.ui.browse.label
 import io.github.frankgrobbelaar.tansu.ui.browse.orderLabel
 import io.github.frankgrobbelaar.tansu.ui.format.Human
+import io.github.frankgrobbelaar.tansu.ui.installUpdate
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuTopBar
 import io.github.frankgrobbelaar.tansu.updates.Update

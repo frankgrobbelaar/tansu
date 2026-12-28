@@ -332,19 +332,6 @@ private fun whyOf(cause: Throwable?): FileSystemException.Unreachable.Why =
             }
         } ?: FileSystemException.Unreachable.Why.NoAnswer
 
-/**
- * Makes the folder at [path] with [make], which mustn't be tried again by itself: made, with only
- * its answer lost, its second go would say it's there. So when the answer is lost, a folder there
- * now counts as made, and only otherwise is it made once more.
- */
-internal suspend fun FileSystem.madeOnce(path: String, make: suspend () -> Unit) {
-    try {
-        make()
-    } catch (_: FileSystemException.Unreachable) {
-        if (stat(path)?.isFolder != true) make()
-    }
-}
-
 /** [parent] and [name] joined with one `/`. */
 fun join(parent: String, name: String) =
     if (parent.endsWith('/')) parent + name else "$parent/$name"

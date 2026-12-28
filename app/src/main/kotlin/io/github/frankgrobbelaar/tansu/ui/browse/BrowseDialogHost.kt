@@ -4,8 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
 import io.github.frankgrobbelaar.tansu.R
-import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.jobs.Clash
+import io.github.frankgrobbelaar.tansu.ui.kit.DeleteDialog
+import io.github.frankgrobbelaar.tansu.ui.kit.DetailsSheet
+import io.github.frankgrobbelaar.tansu.ui.kit.NameDialog
+import io.github.frankgrobbelaar.tansu.ui.kit.RenameDialog
 
 /** Shows Browse's open [dialog], and passes on what it decides. */
 @Composable
@@ -118,19 +121,5 @@ private fun ClashSteps(
             }
         },
         onCancel = { onDialog(null) },
-    )
-}
-
-/** A new name for [entry]; a file keeps its extension. */
-@Composable
-private fun RenameDialog(entry: Entry, onRename: (String) -> Unit, onCancel: () -> Unit) {
-    val dot = if (entry.isFolder) -1 else entry.name.lastIndexOf('.')
-    NameDialog(
-        title = stringResource(R.string.rename_title),
-        confirm = stringResource(R.string.rename),
-        initial = if (dot > 0) entry.name.take(dot) else entry.name,
-        extension = if (dot > 0) entry.name.drop(dot) else "",
-        onConfirm = onRename,
-        onCancel = onCancel,
     )
 }

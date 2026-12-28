@@ -26,9 +26,9 @@ import io.github.frankgrobbelaar.tansu.files.foldersAhead
 import io.github.frankgrobbelaar.tansu.files.isWithin
 import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.files.open
+import io.github.frankgrobbelaar.tansu.files.renameOnce
 import io.github.frankgrobbelaar.tansu.jobs.Clash
 import io.github.frankgrobbelaar.tansu.jobs.Clipboard
-import io.github.frankgrobbelaar.tansu.jobs.Failure
 import io.github.frankgrobbelaar.tansu.jobs.Held
 import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
@@ -36,12 +36,16 @@ import io.github.frankgrobbelaar.tansu.jobs.Stamp
 import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.jobs.reasonOf
 import io.github.frankgrobbelaar.tansu.servers.SavedServers
-import io.github.frankgrobbelaar.tansu.servers.Server
+import io.github.frankgrobbelaar.tansu.ui.Notice
+import io.github.frankgrobbelaar.tansu.ui.fetch.FetchState
+import io.github.frankgrobbelaar.tansu.ui.fetch.Fetched
+import io.github.frankgrobbelaar.tansu.ui.fetch.Fetches
+import io.github.frankgrobbelaar.tansu.ui.fetch.Fetching
+import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
 import io.github.frankgrobbelaar.tansu.ui.kit.Sight
 import io.github.frankgrobbelaar.tansu.ui.servers.LocalNetwork
-import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -121,27 +125,6 @@ data class BrowseUiState(
     /** The folder as a person reads it, such as "NAS › Media › Photos". */
     val label: String
         get() = labelOf(crumbs)
-
-    /** What [fetching] is for: opening one file, reading a PDF in tansu, or sharing them. */
-    enum class Purpose {
-        Open,
-        Read,
-        Share,
-    }
-
-    data class Fetching(val name: String, val bytesDone: Long, val bytesTotal: Long) {
-        val fraction: Float
-            get() = if (bytesTotal > 0) (bytesDone.toFloat() / bytesTotal).coerceIn(0f, 1f) else 0f
-    }
-
-    data class Fetched(val files: List<File>, val purpose: Purpose)
-
-    sealed interface Notice {
-        data class JobEnded(val job: Job) : Notice
-
-        /** A rename or new folder in [drawer] didn't happen, and why. */
-        data class Refused(val reason: Failure.Reason, val drawer: String) : Notice
-    }
 
     val title: String
         get() = crumbs.last().name
@@ -223,9 +206,8 @@ class BrowseViewModel(
     private val troubled = MutableStateFlow(emptySet<String>())
     private val added = MutableStateFlow<String?>(null)
     private val picked = MutableStateFlow(emptySet<String>())
-    private val notice = MutableStateFlow<BrowseUiState.Notice?>(null)
-    private val fetching = MutableStateFlow<BrowseUiState.Fetching?>(null)
-    private val fetched = MutableStateFlow<BrowseUiState.Fetched?>(null)
+    private val notice = MutableStateFlow<Notice?>(null)
+    private val fetches = Fetches(fetcher, viewModelScope) { notice.value = it }
     /** What the folder is searched for: one source for the search bar and the listing, kept. */
     private val search = savedState.getMutableStateFlow<String?>(SEARCH, null)
     private var loading: kotlinx.coroutines.Job? = null
@@ -235,7 +217,6 @@ class BrowseViewModel(
 
     /** Whether Browse is on screen, watching its state. */
     private val onScreen = MutableStateFlow(false)
-    private var fetchingJob: kotlinx.coroutines.Job? = null
 
     /** The drawer and folder on show. A drawer that's gone falls back to the phone. */
     private val here: StateFlow<Here> =
@@ -302,17 +283,15 @@ class BrowseViewModel(
             )
         }
 
-    private val fetches = combine(fetching, fetched, ::Pair)
-
     /** Selection, the clipboard, the job under way, fetches, and anything to say. */
     private val tools =
-        combine(picked, clipboard.contents, jobs.all, notice, fetches) {
+        combine(picked, clipboard.contents, jobs.all, notice, fetches.state) {
             picked,
             held,
             all,
             notice,
-            (fetching, fetched) ->
-            Tools(picked, held, all.firstOrNull { it.active }, notice, fetching, fetched)
+            fetches ->
+            Tools(picked, held, all.firstOrNull { it.active }, notice, fetches)
         }
 
     val state: StateFlow<BrowseUiState> =
@@ -334,11 +313,11 @@ class BrowseViewModel(
                     held = tools.held,
                     job = tools.job,
                     notice = tools.notice,
-                    address = addressOf(here.drawer),
+                    address = here.drawer.address,
                     serverLooksLocal =
                         here.drawer.server?.let { LocalNetwork.looksLocal(it.host) } == true,
-                    fetching = tools.fetching,
-                    fetched = tools.fetched,
+                    fetching = tools.fetches.fetching,
+                    fetched = tools.fetches.fetched,
                     sort = arranged.sort,
                     grid = gridKey(here) in arranged.grids,
                     showHidden = arranged.showHidden,
@@ -531,25 +510,7 @@ class BrowseViewModel(
     /** Renames [entry] to [name] in its folder. The extension is the caller's to keep. */
     fun rename(entry: Entry, name: String) {
         clearSelection()
-        change { files -> renameOnce(files, entry.path, join(here.value.path, name)) }
-    }
-
-    /**
-     * Renames [from] to [to]. When the connection drops, whether it went through is looked up: it's
-     * done if it did, and tried once more if it plainly didn't, as on a connection that had died.
-     */
-    private suspend fun renameOnce(files: FileSystem, from: String, to: String) {
-        try {
-            files.rename(from, to)
-        } catch (e: FileSystemException.Unreachable) {
-            val left = files.stat(from) != null
-            val there = files.stat(to) != null
-            when {
-                there && !left -> Unit
-                left && !there -> files.rename(from, to)
-                else -> throw e
-            }
-        }
+        change { files -> files.renameOnce(entry.path, join(here.value.path, name)) }
     }
 
     fun createFolder(name: String) {
@@ -561,45 +522,13 @@ class BrowseViewModel(
     }
 
     /** Fetches files from this drawer's server to the phone, to open or share them. */
-    fun fetch(entries: List<Entry>, purpose: BrowseUiState.Purpose) {
-        val drawer = here.value.drawer
-        val total = entries.sumOf { it.size }
-        val progress = MutableStateFlow(BrowseUiState.Fetching(entries.first().name, 0, total))
-        fetchingJob?.cancel()
-        fetchingJob = viewModelScope.launch {
-            // A file kept from before is there at once: nothing flashes by to say it's coming.
-            val shown = launch {
-                delay(FETCHING_AFTER_MILLIS)
-                try {
-                    progress.collect { fetching.value = it }
-                } finally {
-                    fetching.value = null
-                }
-            }
-            try {
-                val got =
-                    fetcher.fetch(drawer, entries) { bytes ->
-                        progress.update { it.copy(bytesDone = bytes) }
-                    }
-                ensureActive()
-                fetched.value = BrowseUiState.Fetched(got, purpose)
-            } catch (e: FileSystemException) {
-                ensureActive()
-                notice.value = BrowseUiState.Notice.Refused(reasonOf(e), drawer.name)
-            } finally {
-                shown.cancel()
-            }
-        }
+    fun fetch(entries: List<Entry>, purpose: Purpose) {
+        fetches.fetch(here.value.drawer, entries, purpose)
     }
 
-    fun cancelFetch() {
-        fetchingJob?.cancel()
-        fetching.value = null
-    }
+    fun cancelFetch() = fetches.cancel()
 
-    fun fetchedHandled() {
-        fetched.value = null
-    }
+    fun fetchedHandled() = fetches.handled()
 
     /** A quick change to this folder, then a fresh listing; a refusal is said once. */
     private fun change(block: suspend (FileSystem) -> Unit) {
@@ -607,7 +536,7 @@ class BrowseViewModel(
             try {
                 block(here.value.drawer.fileSystem)
             } catch (e: FileSystemException) {
-                notice.value = BrowseUiState.Notice.Refused(reasonOf(e), here.value.drawer.name)
+                notice.value = Notice.Refused(reasonOf(e), here.value.drawer.name)
             }
             load(here.value, fresh = false)
         }
@@ -625,7 +554,7 @@ class BrowseViewModel(
             val newlyEnded = all.filter { !it.active && it.id !in ended }
             ended = ended + newlyEnded.map { it.id }
             newlyEnded.lastOrNull()?.let { job ->
-                if (job.status == Job.Status.Done) notice.value = BrowseUiState.Notice.JobEnded(job)
+                if (job.status == Job.Status.Done) notice.value = Notice.JobEnded(job)
                 val drawer = here.value.drawer.id
                 if (job.from.drawerId == drawer || job.to?.drawerId == drawer) catchUp()
             }
@@ -871,9 +800,8 @@ class BrowseViewModel(
         val picked: Set<String>,
         val held: Held?,
         val job: Job?,
-        val notice: BrowseUiState.Notice?,
-        val fetching: BrowseUiState.Fetching?,
-        val fetched: BrowseUiState.Fetched?,
+        val notice: Notice?,
+        val fetches: FetchState,
     )
 
     /** What's in [here]: [entries] is null until that's known, if only from last time. */
@@ -898,7 +826,6 @@ class BrowseViewModel(
         private const val LANDING_EVERY_MILLIS = 2_000L
         private const val MOVE_EVERY_MILLIS = 2_000L
         private const val FILL_EVERY_MILLIS = 100L
-        private const val FETCHING_AFTER_MILLIS = 300L
         private const val MOST_BY_DATE = 200
 
         val Factory = viewModelFactory {
@@ -937,16 +864,6 @@ private fun hereOf(drawers: List<Drawer>, selected: String, paths: Map<String, S
 
 /** A name already in the folder, [here], and the picked one that would land on it. */
 data class Clashing(val here: Entry, val incoming: Entry)
-
-/** How a drawer's files are addressed outside tansu: smb://host/share, sftp://host, or nothing. */
-private fun addressOf(drawer: Drawer): String {
-    val server = drawer.server ?: return ""
-    val port = if (server.port != server.kind.defaultPort) ":${server.port}" else ""
-    return when (server.kind) {
-        Server.Kind.Smb -> "smb://${server.host}$port/${server.share}"
-        Server.Kind.Sftp -> "sftp://${server.host}$port"
-    }
-}
 
 private fun tabOf(drawer: Drawer, troubled: Set<String>) =
     DrawerTab(drawer.id, drawer.name, drawer.kind, troubled = drawer.id in troubled)

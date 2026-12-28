@@ -1,6 +1,5 @@
 package io.github.frankgrobbelaar.tansu.ui.browse
 
-import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
@@ -14,26 +13,22 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -49,8 +44,11 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.Sort
 import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.jobs.Clash
+import io.github.frankgrobbelaar.tansu.ui.Outside
+import io.github.frankgrobbelaar.tansu.ui.fetch.FetchedEffect
+import io.github.frankgrobbelaar.tansu.ui.fetch.FetchingDialog
+import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import io.github.frankgrobbelaar.tansu.ui.format.Human
-import io.github.frankgrobbelaar.tansu.ui.format.JobWords
 import io.github.frankgrobbelaar.tansu.ui.format.rememberToday
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
@@ -58,6 +56,8 @@ import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
 import io.github.frankgrobbelaar.tansu.ui.kit.EmptyState
 import io.github.frankgrobbelaar.tansu.ui.kit.FileRow
 import io.github.frankgrobbelaar.tansu.ui.kit.InSight
+import io.github.frankgrobbelaar.tansu.ui.kit.JobCard
+import io.github.frankgrobbelaar.tansu.ui.kit.MenuItem
 import io.github.frankgrobbelaar.tansu.ui.kit.PathBar
 import io.github.frankgrobbelaar.tansu.ui.kit.PlaceKept
 import io.github.frankgrobbelaar.tansu.ui.kit.Sight
@@ -66,14 +66,16 @@ import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuTopBar
 import io.github.frankgrobbelaar.tansu.ui.kit.icon
 import io.github.frankgrobbelaar.tansu.ui.kit.rememberTakesAWhile
+import io.github.frankgrobbelaar.tansu.ui.openAllFilesAccess
 import io.github.frankgrobbelaar.tansu.ui.rememberNotificationAsk
+import io.github.frankgrobbelaar.tansu.ui.rememberOutside
 import io.github.frankgrobbelaar.tansu.ui.servers.LocalNetworkAccess
 import io.github.frankgrobbelaar.tansu.ui.servers.rememberLocalNetworkAccess
+import io.github.frankgrobbelaar.tansu.ui.text
 import io.github.frankgrobbelaar.tansu.ui.viewer.Viewer
 import io.github.frankgrobbelaar.tansu.ui.viewer.Viewing
 import io.github.frankgrobbelaar.tansu.ui.viewer.viewingOf
 import java.io.File
-import kotlinx.coroutines.launch
 
 /** Goes to a folder asked for from outside, such as where a finished job's files went, once. */
 @Composable
@@ -127,8 +129,8 @@ fun BrowseRoute(
     FetchedEffect(
         fetched = state.fetched,
         outside = outside,
+        onHandle = viewModel::fetchedHandled,
         onRead = { file -> onView(Viewer.Pdf(file.path, file.name, state.label)) },
-        onConsume = viewModel::fetchedHandled,
     )
     Box(modifier = modifier.fillMaxSize()) {
         BrowseScreen(
@@ -173,29 +175,6 @@ internal class DialogDecisions(
     val onShowHidden: (Boolean) -> Unit,
 )
 
-/** Hands fetched server files to another app, once, as they arrive. */
-@Composable
-private fun FetchedEffect(
-    fetched: BrowseUiState.Fetched?,
-    outside: Outside,
-    onRead: (File) -> Unit,
-    onConsume: () -> Unit,
-) {
-    val consume by rememberUpdatedState(onConsume)
-    val read by rememberUpdatedState(onRead)
-    val hand by rememberUpdatedState(outside)
-    LaunchedEffect(fetched) {
-        if (fetched != null) {
-            when (fetched.purpose) {
-                BrowseUiState.Purpose.Open -> hand.open(fetched.files.first())
-                BrowseUiState.Purpose.Read -> read(fetched.files.first())
-                BrowseUiState.Purpose.Share -> hand.share(fetched.files)
-            }
-            consume()
-        }
-    }
-}
-
 /** Where Browse's tasks lead: other screens and places. */
 private class Places(
     val onAddServer: () -> Unit,
@@ -203,34 +182,6 @@ private class Places(
     val onOpenTransfers: () -> Unit,
     val onView: (Viewer) -> Unit,
 )
-
-/** Handing files to other apps, saying so on [snackbar] when no app takes one. */
-@Composable
-private fun rememberOutside(snackbar: SnackbarHostState): Outside {
-    val scope = rememberCoroutineScope()
-    return Outside(
-        context = LocalContext.current,
-        say = { text -> scope.launch { snackbar.showSnackbar(text) } },
-        noApp = stringResource(R.string.browse_no_app),
-        chooser = stringResource(R.string.share_chooser),
-    )
-}
-
-/** Handing files to other apps, and what to say when that can't be done. */
-private class Outside(
-    val context: android.content.Context,
-    val say: (String) -> Unit,
-    val noApp: String,
-    val chooser: String,
-) {
-    fun open(file: File) {
-        if (!openOutside(context, file)) say(noApp)
-    }
-
-    fun share(files: List<File>) {
-        shareOutside(context, files, chooser)
-    }
-}
 
 private fun BrowseViewModel.actions(
     state: BrowseUiState,
@@ -292,11 +243,11 @@ private fun BrowseViewModel.view(
         Viewing.Video -> onView(Viewer.Video(drawer, entry.path, entry.name, state.label))
         // Android draws PDFs from a file on the phone: a server's comes down first.
         Viewing.Pdf ->
-            if (state.onServer) fetch(listOf(entry), BrowseUiState.Purpose.Read)
+            if (state.onServer) fetch(listOf(entry), Purpose.Read)
             else onView(Viewer.Pdf(entry.path, entry.name, state.label))
         // Another app can't read a server: the file comes to the phone first.
         null ->
-            if (state.onServer) fetch(listOf(entry), BrowseUiState.Purpose.Open)
+            if (state.onServer) fetch(listOf(entry), Purpose.Open)
             else outside.open(File(entry.path))
     }
 }
@@ -313,7 +264,7 @@ private fun BrowseViewModel.selectionActions(
             val files = state.picked.filterNot { it.isFolder }
             when {
                 files.isEmpty() -> Unit
-                state.onServer -> fetch(files, BrowseUiState.Purpose.Share)
+                state.onServer -> fetch(files, Purpose.Share)
                 else -> outside.share(files.map { File(it.path) })
             }
             clearSelection()
@@ -325,7 +276,7 @@ private fun BrowseViewModel.selectionActions(
             state.picked
                 .firstOrNull { !it.isFolder }
                 ?.let { entry ->
-                    if (state.onServer) fetch(listOf(entry), BrowseUiState.Purpose.Open)
+                    if (state.onServer) fetch(listOf(entry), Purpose.Open)
                     else outside.open(File(entry.path))
                 }
             clearSelection()
@@ -370,7 +321,7 @@ private fun BrowseEffects(
 ) {
     val resources = LocalResources.current
     val added = state.added?.let { stringResource(R.string.server_added, it) }
-    val notice = state.notice?.let { noticeText(it, resources) }
+    val notice = state.notice?.let { it.text(resources) }
     val resume by rememberUpdatedState(onResume)
     val announce by rememberUpdatedState(onAnnounce)
     val clearNotice by rememberUpdatedState(onClearNotice)
@@ -397,13 +348,6 @@ private fun BrowseEffects(
         }
     }
 }
-
-private fun noticeText(notice: BrowseUiState.Notice, resources: Resources) =
-    when (notice) {
-        is BrowseUiState.Notice.JobEnded ->
-            JobWords.title(notice.job, resources) + " · " + JobWords.detail(notice.job, resources)
-        is BrowseUiState.Notice.Refused -> JobWords.reason(notice.reason, notice.drawer, resources)
-    }
 
 /** Everything Browse lets you do, in one place so the screen's signature stays readable. */
 class BrowseActions(
@@ -633,15 +577,6 @@ private fun MoreMenu(onServer: Boolean, actions: BrowseActions, modifier: Modifi
             }
         }
     }
-}
-
-@Composable
-private fun MenuItem(icon: ImageVector, label: Int, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(label)) },
-        onClick = onClick,
-        leadingIcon = { Icon(icon, contentDescription = null) },
-    )
 }
 
 @Composable

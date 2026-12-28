@@ -2,6 +2,7 @@ package io.github.frankgrobbelaar.tansu.ui.browse
 
 import app.cash.turbine.test
 import io.github.frankgrobbelaar.tansu.files.MemoryFileSystem
+import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -27,7 +28,7 @@ class FetchingTest : BrowseFixture() {
                 val gate = CompletableDeferred<Unit>()
                 films.gates["/a.mkv"] = gate
 
-                browse.fetch(listOf(a), BrowseUiState.Purpose.Open)
+                browse.fetch(listOf(a), Purpose.Open)
                 advanceTimeBy(AT_ONCE_MILLIS)
                 assertNull(browse.state.value.fetching)
                 advanceTimeBy(AT_ONCE_MILLIS)
@@ -40,7 +41,7 @@ class FetchingTest : BrowseFixture() {
                 assertEquals("film", fetched.fetched?.files?.single()?.readText())
 
                 browse.fetchedHandled()
-                browse.fetch(listOf(b), BrowseUiState.Purpose.Open)
+                browse.fetch(listOf(b), Purpose.Open)
                 runCurrent()
                 assertEquals("other", expectMostRecentItem().fetched?.files?.single()?.readText())
             }
