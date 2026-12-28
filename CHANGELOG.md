@@ -20,6 +20,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   has listed before as it was while it lists it again.
 - Going back up finds a folder scrolled to where it was, and a list at its top stays there when it's
   sorted another way.
+- A server's file opened before opens at once, unless it has changed since: tansu keeps the last
+  512 MB of them in its cache.
 - Replace replaces only the file you were shown. If it was saved again before the copy got to it,
   both are kept.
 

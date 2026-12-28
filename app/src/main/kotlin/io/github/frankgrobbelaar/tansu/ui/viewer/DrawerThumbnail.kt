@@ -14,13 +14,12 @@ import coil3.key.Keyer
 import coil3.request.Options
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
+import io.github.frankgrobbelaar.tansu.files.saveTo
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -181,19 +180,3 @@ private fun closeAfterReading(stream: InputStream) {
         // Closing only says goodbye; what was read stands.
     }
 }
-
-/** Saves the rest of this stream to [file], stopping as soon as nobody wants it. */
-private suspend fun InputStream.saveTo(file: File) {
-    val buffer = ByteArray(PIECE)
-    file.outputStream().use { output ->
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val read = read(buffer)
-            if (read < 0) break
-            output.write(buffer, 0, read)
-        }
-    }
-}
-
-/** What's read at a time: as much as an SMB server sends in one go. */
-private const val PIECE = 256 * 1024

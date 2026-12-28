@@ -305,6 +305,14 @@ fetched file is named as its file is, cut to the 255 bytes a name on the phone t
 keeping its extension so the right app opens it: the copy is only lent to the other app. Each
 goes in a folder of its own, as two names cut to fit can come out the same.
 
+Fetched files are kept (`fetched` in the cache folder, 512 MiB of them, where those wanted longest
+ago make way), so one opened before opens at once. Each is kept by its drawer, path, size and date,
+and used again only once the server says those are still what the file has. One that came at another
+size than it was listed at, or that has no date, couldn't be told from the next version of the file,
+so it's used the once. A file comes down to a folder beside them (`fetching`) and goes in whole.
+Removing a server lets them all go. The progress shows once a fetch has taken 0.3 seconds, so a file
+that's there already opens without a flash of it.
+
 The viewers are screens of their own (`ui/viewer`), pushed on the place's history like any task.
 
 Grid tiles show thumbnails through the same Coil loader, with a fetcher of their own

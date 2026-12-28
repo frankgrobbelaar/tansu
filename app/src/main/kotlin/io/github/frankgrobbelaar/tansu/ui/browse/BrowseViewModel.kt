@@ -461,7 +461,10 @@ class BrowseViewModel(
         val serverId = here.value.drawer.id
         if (serverId == phone.id) return
         drawerId.value = phone.id
-        viewModelScope.launch { servers.remove(serverId) }
+        viewModelScope.launch {
+            servers.remove(serverId)
+            fetcher.clear()
+        }
     }
 
     // Selecting and managing files
@@ -559,24 +562,32 @@ class BrowseViewModel(
 
     /** Fetches files from this drawer's server to the phone, to open or share them. */
     fun fetch(entries: List<Entry>, purpose: BrowseUiState.Purpose) {
-        val files = here.value.drawer.fileSystem
-        val drawer = here.value.drawer.name
+        val drawer = here.value.drawer
         val total = entries.sumOf { it.size }
+        val progress = MutableStateFlow(BrowseUiState.Fetching(entries.first().name, 0, total))
         fetchingJob?.cancel()
         fetchingJob = viewModelScope.launch {
-            fetching.value = BrowseUiState.Fetching(entries.first().name, 0, total)
+            // A file kept from before is there at once: nothing flashes by to say it's coming.
+            val shown = launch {
+                delay(FETCHING_AFTER_MILLIS)
+                try {
+                    progress.collect { fetching.value = it }
+                } finally {
+                    fetching.value = null
+                }
+            }
             try {
                 val got =
-                    fetcher.fetch(files, entries) { bytes ->
-                        fetching.update { it?.copy(bytesDone = bytes) }
+                    fetcher.fetch(drawer, entries) { bytes ->
+                        progress.update { it.copy(bytesDone = bytes) }
                     }
                 ensureActive()
                 fetched.value = BrowseUiState.Fetched(got, purpose)
             } catch (e: FileSystemException) {
                 ensureActive()
-                notice.value = BrowseUiState.Notice.Refused(reasonOf(e), drawer)
+                notice.value = BrowseUiState.Notice.Refused(reasonOf(e), drawer.name)
             } finally {
-                fetching.value = null
+                shown.cancel()
             }
         }
     }
@@ -881,6 +892,7 @@ class BrowseViewModel(
         private const val LANDING_EVERY_MILLIS = 2_000L
         private const val MOVE_EVERY_MILLIS = 2_000L
         private const val FILL_EVERY_MILLIS = 100L
+        private const val FETCHING_AFTER_MILLIS = 300L
         private const val MOST_BY_DATE = 200
 
         val Factory = viewModelFactory {
