@@ -12,10 +12,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Copies files from a server into tansu's cache, so another app can open or share them: other apps
- * can't read a server, only a file on the phone. Copies are kept, up to [room] bytes of them, so a
- * file opened before opens at once. A copy is named as its file is, cut to fit if need be: it's
- * only lent to the other app.
+ * Copies files from a server into tansu's cache: for another app to open or share, as other apps
+ * can't read a server, only a file on the phone, and for pictures to be shown from. Copies are
+ * kept, up to [room] bytes of them, so what was opened before opens at once. A copy is named as its
+ * file is, cut to fit if need be: it's only lent to the other app.
  */
 class Fetcher(
     cache: File,
@@ -38,7 +38,7 @@ class Fetcher(
     suspend fun fetch(
         drawer: Drawer,
         entries: List<Entry>,
-        progress: (Long) -> Unit,
+        progress: (Long) -> Unit = {},
     ): List<File> =
         withContext(io) {
             val current = entries.map { asItIsNow(drawer, it) }

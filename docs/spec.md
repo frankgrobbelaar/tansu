@@ -53,8 +53,9 @@ A host is a tailnet name, a local name or an IP. Tailscale runs on its own; tans
 
 ### 4. Open a file
 
-- Pictures, videos and PDFs open in tansu. Pictures and videos on a server stream without
-  downloading first.
+- Pictures, videos and PDFs open in tansu. A video on a server streams without downloading first.
+- A picture on a server shows its thumbnail at once, until the picture itself is in. The ones on
+  either side come down ahead, so a swipe finds them there.
 - Anything else opens in another app. Server files are fetched first, with progress, and kept for
   the next time: tansu asks the server only whether they've changed.
 

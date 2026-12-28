@@ -173,11 +173,9 @@ fun PdfRoute(
         when {
             state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             state.failed ->
-                Text(
+                ViewerMessage(
                     text = stringResource(R.string.pdf_unreadable),
-                    color = Light,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    modifier = Modifier.align(Alignment.Center),
                 )
             else -> Pages(state.pages, viewModel::page, key, onBack)
         }

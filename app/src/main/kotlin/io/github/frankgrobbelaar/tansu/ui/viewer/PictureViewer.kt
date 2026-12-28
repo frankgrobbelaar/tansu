@@ -26,10 +26,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,10 +66,15 @@ import io.github.frankgrobbelaar.tansu.TansuSettings
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.browseOrder
+import io.github.frankgrobbelaar.tansu.files.open
 import io.github.frankgrobbelaar.tansu.ui.format.Human
+import io.github.frankgrobbelaar.tansu.ui.kit.rememberTakesAWhile
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +93,7 @@ data class PicturesUiState(
     val failed: Boolean = false,
 )
 
-/** Lists a folder's pictures once, so they can be swiped through. */
+/** A folder's pictures, as they were last listed, so they can be swiped through. */
 class PicturesViewModel(
     drawers: StateFlow<List<Drawer>>,
     settings: TansuSettings,
@@ -110,7 +119,7 @@ class PicturesViewModel(
         val label = labelOf(drawer, key.folder)
         val choices = settings.choices.first()
         return try {
-            val listed = drawer.fileSystem.list(key.folder)
+            val listed = remembered(drawer) ?: drawer.fileSystem.open(key.folder)
             val pictures =
                 withContext(compute) {
                     listed
@@ -124,6 +133,12 @@ class PicturesViewModel(
             PicturesUiState(label = label, loading = false, failed = true)
         }
     }
+
+    /** What Browse has just listed, unless the picture to start at isn't in it. */
+    private fun remembered(drawer: Drawer): List<Entry>? =
+        (drawer.fileSystem as? RememberingFileSystem)?.remembered(key.folder)?.takeIf { entries ->
+            entries.any { it.path == key.path }
+        }
 
     companion object {
         fun factory(key: Viewer.Picture): ViewModelProvider.Factory = viewModelFactory {
@@ -163,32 +178,46 @@ fun PictureScreen(
     var chrome by rememberSaveable { mutableStateOf(true) }
     Box(modifier = modifier.fillMaxSize().background(Backdrop)) {
         when {
-            state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            state.loading ->
+                if (rememberTakesAWhile(true, drawerId))
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
             state.failed || state.pictures.isEmpty() ->
-                Text(
+                ViewerMessage(
                     text = stringResource(R.string.viewer_unreadable),
-                    color = Light,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    modifier = Modifier.align(Alignment.Center),
                 )
             else -> {
                 val pager =
                     rememberPagerState(initialPage = state.start.coerceIn(state.pictures.indices)) {
                         state.pictures.size
                     }
+                val picture = state.pictures[pager.currentPage.coerceIn(state.pictures.indices)]
                 var zoomed by remember { mutableStateOf(false) }
+                // Those that are there, or can't be had.
+                val through = remember { mutableStateSetOf<String>() }
                 HorizontalPager(
                     state = pager,
+                    // The pictures on either side get ready too, so a swipe finds them there.
+                    beyondViewportPageCount = 1,
                     userScrollEnabled = !zoomed,
                     key = { state.pictures[it].path },
                 ) { page ->
-                    ZoomablePicture(
-                        image = DrawerImage(drawerId, state.pictures[page]),
-                        onZoom = { zoomed = it },
-                        onTap = { chrome = !chrome },
-                    )
+                    val path = state.pictures[page].path
+                    val away = abs(page - pager.currentPage)
+                    Zoomable(onZoom = { zoomed = it }, onTap = { chrome = !chrome }) { zoom ->
+                        ArrivingPicture(
+                            image = DrawerImage(drawerId, state.pictures[page]),
+                            current = away == 0,
+                            // The one on show has the way to itself till it's through.
+                            whole =
+                                away == 0 ||
+                                    path in through ||
+                                    (away == 1 && picture.path in through),
+                            onThrough = { through += path },
+                            pictureModifier = zoom,
+                        )
+                    }
                 }
-                val picture = state.pictures[pager.currentPage.coerceIn(state.pictures.indices)]
                 Chrome(visible = chrome, modifier = Modifier.align(Alignment.TopCenter)) {
                     ViewerTopBar(name = picture.name, label = state.label, onBack = onBack)
                 }
@@ -275,15 +304,15 @@ private class Zoom {
 }
 
 /**
- * One picture that zooms with two fingers or a double tap, and pans while zoomed. At its own size
+ * A [picture] that zooms with two fingers or a double tap, and pans while zoomed. At its own size
  * it leaves one-finger swipes to the pager.
  */
 @Composable
-private fun ZoomablePicture(
-    image: DrawerImage,
+private fun Zoomable(
     onZoom: (Boolean) -> Unit,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    picture: @Composable (Modifier) -> Unit,
 ) {
     val zoom = remember { Zoom() }
     val zoomed by rememberUpdatedState(onZoom)
@@ -316,20 +345,103 @@ private fun ZoomablePicture(
                     }
                 }
     ) {
-        AsyncImage(
-            model = image,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier =
-                Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = zoom.scale
-                    scaleY = zoom.scale
-                    translationX = zoom.offset.x
-                    translationY = zoom.offset.y
-                },
+        picture(
+            Modifier.graphicsLayer {
+                scaleX = zoom.scale
+                scaleY = zoom.scale
+                translationX = zoom.offset.x
+                translationY = zoom.offset.y
+            }
         )
     }
 }
+
+/** Whether a picture is there. */
+private enum class Arrival {
+    OnItsWay,
+    Here,
+    Failed,
+}
+
+/**
+ * A picture as it comes: until the [whole] of it is wanted, and then until that's here, its
+ * thumbnail stands in for it, if there's one ready. [pictureModifier] is put on either.
+ */
+@Composable
+private fun ArrivingPicture(
+    image: DrawerImage,
+    current: Boolean,
+    whole: Boolean,
+    onThrough: () -> Unit,
+    modifier: Modifier = Modifier,
+    pictureModifier: Modifier = Modifier,
+) {
+    var arrival by remember(image) { mutableStateOf(Arrival.OnItsWay) }
+    var attempt by remember(image) { mutableIntStateOf(0) }
+    // Asked for along with the picture, the thumbnail in its start would come little sooner than
+    // it.
+    var stoodIn by remember(image) { mutableStateOf(false) }
+    LaunchedEffect(image) {
+        delay(HEAD_START_MILLIS)
+        stoodIn = true
+    }
+    LaunchedEffect(current) {
+        // What couldn't be had ahead of time may be there now that it's wanted.
+        if (current && arrival == Arrival.Failed) {
+            arrival = Arrival.OnItsWay
+            attempt++
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (arrival == Arrival.OnItsWay) {
+            Fitted(
+                model = DrawerThumbnail(image, ready = true),
+                modifier = pictureModifier,
+                onArrive = { stoodIn = true },
+            )
+        }
+        if (whole && stoodIn) {
+            key(attempt) {
+                Fitted(
+                    model = image,
+                    modifier = pictureModifier,
+                    onArrive = { here ->
+                        arrival = if (here) Arrival.Here else Arrival.Failed
+                        onThrough()
+                    },
+                )
+            }
+        }
+        if (arrival == Arrival.Failed) {
+            ViewerMessage(
+                text = stringResource(R.string.picture_unreadable),
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (rememberTakesAWhile(arrival == Arrival.OnItsWay, image.path)) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+/** The picture [model] stands for, as big as fits. It says whether it could be had. */
+@Composable
+private fun Fitted(
+    model: Any,
+    modifier: Modifier = Modifier,
+    onArrive: (Boolean) -> Unit = {},
+) {
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        onSuccess = { onArrive(true) },
+        onError = { onArrive(false) },
+        modifier = modifier.fillMaxSize(),
+    )
+}
+
+/** How long a thumbnail has before the picture it stands in for is asked for too. */
+private const val HEAD_START_MILLIS = 500L
 
 private const val DOUBLE_TAP_ZOOM = 2.5f
 private const val MAX_ZOOM = 5f

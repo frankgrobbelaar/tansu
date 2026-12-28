@@ -75,6 +75,17 @@ internal fun ViewerTopBar(
     }
 }
 
+/** What a viewer says in place of what it can't show. */
+@Composable
+internal fun ViewerMessage(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = Light,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = modifier.padding(32.dp),
+    )
+}
+
 /** Light status and navigation bar icons over a viewer's dark backdrop; the theme's after. */
 @Composable
 internal fun DarkBars() {

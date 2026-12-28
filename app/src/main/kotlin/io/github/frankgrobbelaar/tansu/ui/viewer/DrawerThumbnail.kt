@@ -29,7 +29,11 @@ import kotlinx.coroutines.withContext
  * A picture's thumbnail, as a grid tile shows it: small and quick, and for a server's picture, kept
  * on the phone for next time. The picture's size and date tell a changed one apart.
  */
-data class DrawerThumbnail(val picture: DrawerImage) {
+data class DrawerThumbnail(
+    val picture: DrawerImage,
+    /** It's wanted only if there's one already, not if it has to be made from the whole picture. */
+    val ready: Boolean = false,
+) {
     constructor(drawerId: String, entry: Entry) : this(DrawerImage(drawerId, entry))
 
     /** What it's remembered by, in memory and on disk. */
@@ -102,7 +106,9 @@ internal class DrawerThumbnailFetcher(
 
     /** The whole picture, made small: in place on the phone, and from a copy for a server's. */
     private suspend fun wholeMadeSmall(): Bitmap =
-        if (drawer.kind == Drawer.Kind.Phone) {
+        if (thumbnail.ready) {
+            throw IOException("$path has no thumbnail ready")
+        } else if (drawer.kind == Drawer.Kind.Phone) {
             smallPicture(File(path))
         } else {
             val copy = File.createTempFile("picture", null, scratch.value)

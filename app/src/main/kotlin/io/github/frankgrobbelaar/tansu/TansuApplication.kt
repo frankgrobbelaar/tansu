@@ -11,9 +11,9 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 open class TansuApplication : Application(), SingletonImageLoader.Factory {
     open val container: AppContainer by lazy { AppContainer(this) }
 
-    /** Pictures load straight from the drawers, the phone's and the servers'. */
+    /** Pictures load from the drawers, the phone's and the servers'. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
-        drawerImageLoader(context, container.drawers.all)
+        drawerImageLoader(context, container.drawers.all, container.fetcher)
 
     override fun onCreate() {
         super.onCreate()

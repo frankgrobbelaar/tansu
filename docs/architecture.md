@@ -296,14 +296,15 @@ finishes when the job ends.
 
 ## Opening files
 
-Pictures go through Coil and videos through Media3, both reading straight from the `FileSystem`, so
-server files stream without downloading first: Coil through `DrawerImage` and its fetcher, Media3
-through `DrawerDataSource`, which opens each read at the position Media3 asks for, so seeking skips
-what it passes. PDFs open with Android's `PdfRenderer`, from the cache for server files. Other files
-open in another app through a `FileProvider` URI, after server files are fetched to the cache. A
-fetched file is named as its file is, cut to the 255 bytes a name on the phone takes if need be,
-keeping its extension so the right app opens it: the copy is only lent to the other app. Each
-goes in a folder of its own, as two names cut to fit can come out the same.
+Videos go through Media3, which reads them straight from the `FileSystem` through
+`DrawerDataSource`, so a server's play without downloading first. It opens each read at the position
+Media3 asks for, so seeking skips what it passes. Pictures go through Coil (`DrawerImage`): the
+phone's from their own files, and a server's from the copy that's fetched to the cache, as Android
+needs all of a picture to show any of it. PDFs open with Android's `PdfRenderer`, from the cache for
+server files. Other files open in another app through a `FileProvider` URI, after server files are
+fetched to the cache. A fetched file is named as its file is, cut to the 255 bytes a name on the
+phone takes if need be, keeping its extension so the right app opens it: the copy is only lent to
+the other app. Each goes in a folder of its own, as two names cut to fit can come out the same.
 
 Fetched files are kept (`fetched` in the cache folder, 512 MiB of them, where those wanted longest
 ago make way), so one opened before opens at once. Each is kept by its drawer, path, size and date,
@@ -315,8 +316,15 @@ that's there already opens without a flash of it.
 
 The viewers are screens of their own (`ui/viewer`), pushed on the place's history like any task.
 
+The picture viewer swipes through the folder as Browse has just listed it, without listing it again.
+Until a picture is in, its thumbnail stands in for it, if there's one ready: kept from a grid, or
+the camera's own in the start of the file. Once the picture on show is in, or can't be had, the ones
+on either side come down too, so a swipe finds them there. Swiped past before that, a picture stops
+coming down, so the one on show has the connection to itself. One that couldn't be had ahead of time
+is tried again when it's swiped to.
+
 Grid tiles show thumbnails through the same Coil loader, with a fetcher of their own
-(`DrawerThumbnail`); the viewer still loads the whole picture. A JPEG's thumbnail is the one the
+(`DrawerThumbnail`). A JPEG's thumbnail is the one the
 camera put in its EXIF data, if it's big enough for a tile (a shorter side of 288 pixels or more;
 Samsung's are 512 × 384) and has the photo's shape. Only the start of the file is needed, up to
 the frame header that gives the photo's size and never past 256 KiB. It's read 8 KiB at a time,

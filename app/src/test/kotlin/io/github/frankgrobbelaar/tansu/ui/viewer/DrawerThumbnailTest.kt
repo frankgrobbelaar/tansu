@@ -11,6 +11,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
+import io.github.frankgrobbelaar.tansu.files.Fetcher as Copies
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -43,7 +44,8 @@ class DrawerThumbnailTest {
     private val nas = Drawer("nas", "NAS", Drawer.Kind.Smb, root = "/", fileSystem = nasFiles)
     private val phone =
         Drawer("phone", "Phone", Drawer.Kind.Phone, root = "/", fileSystem = phoneFiles)
-    private val loader = drawerImageLoader(context, MutableStateFlow(listOf(phone, nas)))
+    private val loader =
+        drawerImageLoader(context, MutableStateFlow(listOf(phone, nas)), Copies(context.cacheDir))
     private val scratch = File(context.cacheDir, THUMBNAIL_SCRATCH)
 
     /** A phone's photo with a thumbnail of its own, as a Galaxy's has, padded out to 2 MB. */
@@ -52,8 +54,12 @@ class DrawerThumbnailTest {
     @After fun shutDown() = loader.shutdown()
 
     /** The thumbnail of [entry], fetched as Coil fetches it, without decoding what's kept. */
-    private suspend fun fetch(entry: Entry, drawer: Drawer = nas): FetchResult {
-        val thumbnail = DrawerThumbnail(drawer.id, entry)
+    private suspend fun fetch(
+        entry: Entry,
+        drawer: Drawer = nas,
+        ready: Boolean = false,
+    ): FetchResult {
+        val thumbnail = DrawerThumbnail(DrawerImage(drawer.id, entry), ready)
         val (fetcher, _) =
             checkNotNull(loader.components.newFetcher(thumbnail, Options(context), loader))
         return checkNotNull(fetcher.fetch())
@@ -117,6 +123,21 @@ class DrawerThumbnailTest {
         assertTrue(nasFiles.bytesRead > plain.size)
         assertEquals(emptyList<String>(), scratch.list().orEmpty().toList())
         assertEquals(DataSource.DISK, fetch(entry).dataSource())
+    }
+
+    @Test
+    fun `one that's only wanted if it's ready isn't made from the whole picture`() = runBlocking {
+        val own = nasFiles.put("/Photos/a.jpg", photo)
+        assertEquals(DataSource.NETWORK, fetch(own, ready = true).dataSource())
+
+        val plain = nasFiles.put("/Photos/b.jpg", picture(1600, 1200).jpeg().padded(1_000_000))
+        val read = nasFiles.bytesRead
+        assertThrows(IOException::class.java) { runBlocking { fetch(plain, ready = true) } }
+        assertTrue("Read ${nasFiles.bytesRead - read}", nasFiles.bytesRead - read < 300_000)
+
+        // Kept for a tile, it's ready from then on, to either.
+        assertEquals(DataSource.DISK, fetch(own, ready = true).dataSource())
+        assertEquals(DataSource.DISK, fetch(own).dataSource())
     }
 
     @Test

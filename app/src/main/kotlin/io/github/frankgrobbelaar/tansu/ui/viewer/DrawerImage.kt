@@ -14,31 +14,38 @@ import coil3.key.Keyer
 import coil3.request.Options
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
-import io.github.frankgrobbelaar.tansu.files.FileSystem
+import io.github.frankgrobbelaar.tansu.files.Fetcher as Copies
+import io.github.frankgrobbelaar.tansu.files.nameOf
 import java.io.File
 import kotlinx.coroutines.flow.StateFlow
-import okio.buffer
-import okio.source
+import okio.Path.Companion.toOkioPath
 
 /**
- * A picture in a drawer, as Coil loads it: straight from the phone or a server through the drawer's
- * file system, with no download first. Its size and date tell a changed file apart.
+ * A picture in a drawer, as Coil loads it: the phone's own file, or the copy of a server's that's
+ * fetched to the phone and kept. Its size and date tell a changed file apart.
  */
 data class DrawerImage(val drawerId: String, val path: String, val size: Long, val modified: Long) {
     constructor(
         drawerId: String,
         entry: Entry,
     ) : this(drawerId, entry.path, entry.size, entry.modified)
+
+    internal val entry: Entry
+        get() = Entry(nameOf(path), path, isFolder = false, size = size, modified = modified)
 }
 
 /**
- * Coil, able to load [DrawerImage]s and their [DrawerThumbnail]s from the [drawers], keeping the
- * thumbnails of servers' pictures in the cache folder.
+ * Coil, able to load [DrawerImage]s and their [DrawerThumbnail]s from the [drawers], with [copies]
+ * for servers' pictures, and their thumbnails kept in the cache folder.
  */
-fun drawerImageLoader(context: PlatformContext, drawers: StateFlow<List<Drawer>>): ImageLoader =
+fun drawerImageLoader(
+    context: PlatformContext,
+    drawers: StateFlow<List<Drawer>>,
+    copies: Copies,
+): ImageLoader =
     ImageLoader.Builder(context)
         .components {
-            add(DrawerImageFetcher.Factory(drawers))
+            add(DrawerImageFetcher.Factory(drawers, copies))
             add(DrawerImageKeyer)
             add(DrawerThumbnailFetcher.Factory(drawers, File(context.cacheDir, THUMBNAIL_SCRATCH)))
             add(DrawerThumbnailKeyer)
@@ -62,19 +69,24 @@ internal const val THUMBNAIL_SCRATCH = "thumbnailing"
 
 private class DrawerImageFetcher(
     private val image: DrawerImage,
-    private val files: FileSystem,
+    private val drawer: Drawer,
+    private val copies: Copies,
     private val options: Options,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val extension = image.path.substringAfterLast('.', "").lowercase()
+        val onPhone = drawer.kind == Drawer.Kind.Phone
+        val file =
+            if (onPhone) File(image.path) else copies.fetch(drawer, listOf(image.entry)).single()
         return SourceFetchResult(
-            source = ImageSource(files.read(image.path).source().buffer(), options.fileSystem),
+            source = ImageSource(file.toOkioPath(), options.fileSystem),
             mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension),
-            dataSource = DataSource.NETWORK,
+            dataSource = if (onPhone) DataSource.DISK else DataSource.NETWORK,
         )
     }
 
-    class Factory(private val drawers: StateFlow<List<Drawer>>) : Fetcher.Factory<DrawerImage> {
+    class Factory(private val drawers: StateFlow<List<Drawer>>, private val copies: Copies) :
+        Fetcher.Factory<DrawerImage> {
         override fun create(
             data: DrawerImage,
             options: Options,
@@ -82,7 +94,7 @@ private class DrawerImageFetcher(
         ): Fetcher? =
             drawers.value
                 .find { it.id == data.drawerId }
-                ?.let { DrawerImageFetcher(data, it.fileSystem, options) }
+                ?.let { DrawerImageFetcher(data, it, copies, options) }
     }
 }
 
