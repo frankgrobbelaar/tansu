@@ -435,6 +435,21 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `a picture left part-way had no more than half a megabyte on its way`() {
+        File(folder.root, "photos/big.jpg").writeBytes(Random(9).nextBytes(WHOLE))
+        sftp().use { files ->
+            val piece = ByteArray(SMALL_PIECE)
+            runBlocking { files.read("/photos/big.jpg") }
+                .use { input -> repeat(4) { input.readNBytes(piece, 0, piece.size) } }
+
+            assertTrue(
+                "${served.get()}",
+                served.get() <= 4 * SMALL_PIECE + MEGABYTE / 2 + SMALL_PIECE,
+            )
+        }
+    }
+
+    @Test
     fun `a file whose connection drops as it's read reads on where it broke, on a new one`() {
         val bytes = Random(7).nextBytes(WHOLE)
         File(folder.root, "photos/film.mp4").writeBytes(bytes)

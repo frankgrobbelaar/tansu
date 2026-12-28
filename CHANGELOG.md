@@ -29,6 +29,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   512 MB of them in its cache.
 - Replace replaces only the file you were shown. If it was saved again before the copy got to it,
   both are kept.
+- Paste here can be tapped once tansu knows what's in the folder, so it always asks about a name
+  that's already there. Tapped sooner, it kept both without asking.
 
 ## 0.5.1 - 2026-12-14
 

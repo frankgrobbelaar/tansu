@@ -395,8 +395,8 @@ private val CONNECTION_GONE =
  * one short, as OpenSSH does any piece asked for over 255 KiB, which then comes again. So it asks
  * sshj for at most [PIECE] at a time, which a server sends whole, and fills what's read from as
  * many pieces as that takes. A stream read in big pieces from the first, as a copy's is, keeps
- * [MANY] in flight; one read a little at a time, as a photo's start is for the thumbnail in it,
- * keeps [FEW], so little is asked for that's never read. It fails as [sftpIo] says.
+ * [MANY] in flight; one read a little at a time, as a picture is, or its start for the thumbnail in
+ * it, keeps [FEW], so little is asked for that's never read. It fails as [sftpIo] says.
  */
 private class SftpInput(
     private val file: RemoteFile,
@@ -416,7 +416,7 @@ private class SftpInput(
         val stream =
             ahead
                 ?: file
-                    .ReadAheadRemoteFileInputStream(if (length >= PIECE) MANY else FEW, start)
+                    .ReadAheadRemoteFileInputStream(if (length > PIECE) MANY else FEW, start)
                     .also { ahead = it }
         var done = 0
         while (done < length) {

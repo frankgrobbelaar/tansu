@@ -84,6 +84,21 @@ class ReadAheadTest {
     }
 
     @Test
+    fun `read a little at a time, as what may be left part-way is, little is on its way`() {
+        val remote = Remote(film)
+        val sip = ByteArray(PIECE / 4)
+
+        val read =
+            remote.from().use { stream ->
+                generateSequence { sip.copyOf(maxOf(stream.read(sip), 0)).takeIf { it.any() } }
+                    .fold(ByteArray(0), ByteArray::plus)
+            }
+
+        assertArrayEquals(film, read)
+        assertEquals(2, remote.mostAtOnce.get())
+    }
+
+    @Test
     fun `a server that sends less than it's asked for leaves no gaps`() {
         val read = Remote(film, sends = PIECE - 7).from().use { it.readBytes() }
 

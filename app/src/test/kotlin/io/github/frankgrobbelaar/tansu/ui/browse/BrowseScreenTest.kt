@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +18,8 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FakeFileSystem.Companion.file
 import io.github.frankgrobbelaar.tansu.files.FakeFileSystem.Companion.folder
 import io.github.frankgrobbelaar.tansu.jobs.Clash
+import io.github.frankgrobbelaar.tansu.jobs.Held
+import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
 import io.github.frankgrobbelaar.tansu.ui.theme.TansuTheme
@@ -130,6 +134,20 @@ class BrowseScreenTest {
         scrollTo(30)
         compose.waitForIdle()
         assertEquals(30, seen.last().first)
+    }
+
+    @Test
+    fun `nothing's pasted into a folder before it says which names are taken`() {
+        val from = Where("phone", "/", "Phone", "Phone")
+        val held = Held(listOf(file("", "a.jpg")), from, cut = false)
+        val opening = state.copy(held = held, entries = emptyList(), listed = false, loading = true)
+        state = opening
+        showBrowse()
+        compose.onNodeWithText("Paste here").assertIsNotEnabled()
+
+        change(opening.copy(entries = folders, listed = true))
+
+        compose.onNodeWithText("Paste here").assertIsEnabled()
     }
 
     private val pasted = mutableListOf<Map<Clashing, Clash>>()

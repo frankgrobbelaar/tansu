@@ -14,6 +14,7 @@ import coil3.key.Keyer
 import coil3.request.Options
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
+import io.github.frankgrobbelaar.tansu.files.SMALL_PIECE
 import io.github.frankgrobbelaar.tansu.files.saveTo
 import java.io.File
 import java.io.IOException
@@ -113,7 +114,7 @@ internal class DrawerThumbnailFetcher(
         } else {
             val copy = File.createTempFile("picture", null, scratch.value)
             try {
-                drawer.fileSystem.read(path).use { it.saveTo(copy) }
+                drawer.fileSystem.read(path).use { it.saveTo(copy, SMALL_PIECE) }
                 copyMadeSmall(copy)
             } finally {
                 copy.delete()

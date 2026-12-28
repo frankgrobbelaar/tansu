@@ -285,6 +285,8 @@ private fun BrowseViewModel.view(
     outside: Outside,
 ) {
     val drawer = state.drawer.id
+    // What was asked for last is what opens: a file still on its way would come up over it.
+    cancelFetch()
     when (viewingOf(entry)) {
         Viewing.Picture -> onView(Viewer.Picture(drawer, state.folder, entry.path))
         Viewing.Video -> onView(Viewer.Video(drawer, entry.path, entry.name, state.label))
@@ -578,7 +580,13 @@ private fun BrowseFoot(
         state.selecting ->
             SelectionBar(single = state.selected.size == 1, actions = selectionActions)
         held != null && state.problem == null ->
-            PasteBar(held = held, onPaste = actions.onPaste, onDrop = actions.onDropHeld)
+            PasteBar(
+                held = held,
+                // Until the folder's been listed, there's no telling which names are taken.
+                ready = state.listed,
+                onPaste = actions.onPaste,
+                onDrop = actions.onDropHeld,
+            )
     }
 }
 

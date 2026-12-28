@@ -20,7 +20,7 @@ Tansu is built in small iterations. Each one goes through the same loop before i
 | 6 | Open files | Pictures, videos and PDFs in tansu; other files in another app | Done |
 | 7 | Browse extras and Settings | Search, sort and view, grid, hidden files, and Settings | Done |
 | 8 | Releases and updates | The `release` branch and its workflow, signing, the downloads page, and the in-app update | Done |
-| 9 | Polish | Accessibility, performance, dark theme and the small things | Under way: each job's picks in its detail, the finished notification opening the folder, TalkBack labels on rows, the licences, quick grid thumbnails kept for servers' pictures, folders that open at once and say when anything in them changed |
+| 9 | Polish | Accessibility, performance, dark theme and the small things | Under way: each job's picks in its detail, the finished notification opening the folder, TalkBack labels on rows, the licences, quick grid thumbnails kept for servers' pictures, folders that open at once and say when anything in them changed, servers' pictures and files that open sooner |
 
 The release signing key and its GitHub secrets were made on 12 Nov 2026 (see
 [releasing.md](releasing.md)); the owner keeps the backup.
@@ -62,13 +62,23 @@ draw, that a share the NAS lists but can't open was offered back to no effect, t
 had no end, and that listing shares could hang up the drawer's own connection; with smaller
 things (a picked share kept the old folder, see-through thumbnails turned black, a full phone
 lost a thumbnail, a broken picture came down on every visit, clustered shares were left out and
-many shares ran off the screen), each is fixed and tested.
+many shares ran off the screen), each is fixed and tested. An eleventh, of folders remembered and
+dated by what's in them, of servers' files kept once fetched, and of the picture viewer, found that
+a folder's date or count could be wrong after tansu had changed it itself, that Replace could
+replace a file saved again since it was shown, that pictures left part-way held up an SFTP
+connection for seconds on a slow link, and that looking at pictures could delete what another app
+was still sending; with smaller things, each is fixed and tested where it can be.
 
 ## Left for later
 
-- Closing an SFTP read before its end waits behind up to 65 × 32 KiB of read-ahead still in flight
-  (about 2 MiB), as the server answers the close after them; measure it, as over Tailscale, before
-  changing it.
+- Closing an SFTP copy before its end, or a file coming down for another app, waits behind up to
+  65 × 32 KiB still in flight, as the server answers the close after them: 1.7 seconds at 10 Mbit/s,
+  and so does whatever's asked for next. Fewer in flight would slow copies on fast links to servers
+  far away. A picture keeps a quarter of that.
+- Files tansu copies or saves onto the phone aren't in Android's own list of media until it next
+  looks for new ones, so copied pictures don't show in Gallery at once. Each is written under a
+  hidden name and then renamed, which Android's list doesn't follow; `MediaScannerConnection` could
+  tell it of them.
 - Keys trusted with 0.5.0 have no algorithm until they're trusted again, so sshj takes its own
   order for them; saving the algorithm a server presents after a successful connect would fill it
   in.

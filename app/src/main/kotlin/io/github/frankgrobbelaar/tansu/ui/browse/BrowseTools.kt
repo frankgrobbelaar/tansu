@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -178,10 +179,14 @@ private fun BarAction(
     }
 }
 
-/** What Cut or Copy picked up, following you from folder to folder until it's pasted. */
+/**
+ * What Cut or Copy picked up, following you from folder to folder until it's pasted, which it can
+ * be once the folder is [ready].
+ */
 @Composable
 internal fun PasteBar(
     held: Held,
+    ready: Boolean,
     onPaste: () -> Unit,
     onDrop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -226,7 +231,19 @@ internal fun PasteBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Button(onClick = onPaste) { Text(stringResource(R.string.paste_here)) }
+        val dimmed = MaterialTheme.colorScheme.inverseOnSurface
+        Button(
+            onClick = onPaste,
+            enabled = ready,
+            // Material's own, but for the dark bar it's on.
+            colors =
+                ButtonDefaults.buttonColors(
+                    disabledContainerColor = dimmed.copy(alpha = 0.12f),
+                    disabledContentColor = dimmed.copy(alpha = 0.38f),
+                ),
+        ) {
+            Text(stringResource(R.string.paste_here))
+        }
     }
 }
 

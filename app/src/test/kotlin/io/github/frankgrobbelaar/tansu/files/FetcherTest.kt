@@ -163,6 +163,26 @@ class FetcherTest {
     }
 
     @Test
+    fun `looking at pictures leaves alone what another app may still be sending`() = runBlocking {
+        val fetcher = Fetcher(folder.root, room = 10)
+        val films = listOf("a", "b", "c").map { put("/$it.mkv", it.repeat(4)) }
+        val pictures = listOf("d", "e", "f").map { put("/$it.jpg", it.repeat(4)) }
+        val shared = fetcher.fetch(drawer(), films).onEach { it.wanted(secondsAgo = 60) }
+
+        // They have all the room to themselves, though what's shared is over it already.
+        val shown = pictures.mapIndexed { at, picture ->
+            fetcher.fetchPicture(drawer(), picture).wanted(secondsAgo = 30L - at)
+        }
+        assertTrue(shared.all { it.exists() })
+        assertEquals(listOf(false, true, true), shown.map { it.exists() })
+
+        // Until something else is fetched for another app.
+        val plan = fetcher.fetch(drawer(), listOf(put("/plan.pdf", "plan"))).single()
+        assertTrue(plan.exists())
+        assertTrue(shared.none { it.exists() })
+    }
+
+    @Test
     fun `a fetch that's cut short leaves nothing behind`() = runBlocking {
         val film = put("/film.mkv", "film")
         val begun = CompletableDeferred<Unit>()

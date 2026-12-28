@@ -76,8 +76,7 @@ private class DrawerImageFetcher(
     override suspend fun fetch(): FetchResult {
         val extension = image.path.substringAfterLast('.', "").lowercase()
         val onPhone = drawer.kind == Drawer.Kind.Phone
-        val file =
-            if (onPhone) File(image.path) else copies.fetch(drawer, listOf(image.entry)).single()
+        val file = if (onPhone) File(image.path) else copies.fetchPicture(drawer, image.entry)
         return SourceFetchResult(
             source = ImageSource(file.toOkioPath(), options.fileSystem),
             mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension),

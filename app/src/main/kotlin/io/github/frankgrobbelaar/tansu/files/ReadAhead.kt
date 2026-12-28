@@ -12,8 +12,10 @@ import kotlinx.coroutines.asExecutor
  * A server's file read from [position] on, [pieceBytes] at a time, where every piece is a trip
  * there and back. The first is asked for alone, so whoever wants only the start, as for a photo's
  * thumbnail, leaves nothing on its way. Whoever reads on past it wants the rest, so from then on
- * the next pieces are asked for before they're wanted: two at once, then up to [most]. One that
- * fails does so once it's reached, after all that came before it.
+ * the next pieces are asked for before they're wanted: two at once, then up to [most] for whoever
+ * reads whole pieces at a time, as a copy does. One read a little at a time, as a picture is, may
+ * be left part-way, and two is all that's on its way then. A piece that fails does so once it's
+ * reached, after all that came before it.
  *
  * @param end closes the file.
  * @param readAt fills the bytes it's given from a place in the file on, and says how many it
@@ -36,6 +38,9 @@ internal class ReadAhead(
     private val asked = ArrayDeque<Piece>()
     private var atOnce = 1
 
+    /** The most to have on their way, by how much is read at a time. */
+    private var limit = FEW
+
     /** What pieces read through came in, for others to come in. */
     private val spare = ArrayDeque<ByteArray>()
 
@@ -49,6 +54,7 @@ internal class ReadAhead(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
+        if (length >= pieceBytes) limit = most
         if (!fill()) return -1
         val count = minOf(length, held - next)
         bytes.copyInto(buffer, offset, next, next + count)
@@ -97,7 +103,7 @@ internal class ReadAhead(
             // One that's waited for in any case is read right here.
             if (atOnce == 1) piece.read.run() else executor.execute(piece.read)
         }
-        atOnce = minOf(atOnce * 2, most)
+        atOnce = minOf(atOnce * 2, limit)
     }
 
     private fun FutureTask<Int>.await(): Int =
@@ -113,6 +119,7 @@ internal class ReadAhead(
     private companion object {
         /** Of 256 KiB each, enough to fill a link of 200 Mbit/s to a server 40 ms away. */
         const val MOST = 4
+        const val FEW = 2
 
         /** What pieces wait for the server on, apart from the threads of whoever reads them. */
         val readers = Dispatchers.IO.limitedParallelism(16).asExecutor()

@@ -40,7 +40,12 @@ interface FileSystem {
     /** The file or folder at [path], or null when there's nothing there. */
     suspend fun stat(path: String): Entry?
 
-    /** Reads the file at [path], starting [offset] bytes in. The caller closes the stream. */
+    /**
+     * Reads the file at [path], starting [offset] bytes in. The caller closes the stream. A
+     * server's asks for what's next before it's read: a lot of it when it's read in big pieces from
+     * the first, as a copy is, and little when it's read a little at a time, as is best for what
+     * may be left part-way.
+     */
     suspend fun read(path: String, offset: Long = 0): InputStream
 
     /**

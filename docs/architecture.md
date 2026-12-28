@@ -95,9 +95,9 @@ this takes 90 and 290.
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes, and for the next pieces before they're wanted, up to four at once (`ReadAhead`), so the
 round trips overlap. The first piece is asked for alone: whoever reads no further, as for the
-thumbnail in the start of a photo, leaves nothing on its way. smbj's own stream asks for the next
-piece early too, but only the one, and it takes a read the server turns down for the end of the
-file.
+thumbnail in the start of a photo, leaves nothing on its way. One read a little at a time, as a
+picture is, has two at most. smbj's own stream asks for the next piece early too, but only the one,
+and it takes a read the server turns down for the end of the file.
 
 SFTP reads ask for the next pieces before they're read. sshj asks for each piece as much as is
 read at once, and drops every piece in flight when the server sends one short, as OpenSSH does
@@ -105,8 +105,11 @@ any piece asked for over 255 KiB: read 256 KiB at a time, as jobs read, a 3 MiB 
 nearly twice. So tansu asks sshj for 32 KiB at a time, which a server sends whole, and fills each
 read from as many pieces as it takes, so a copy still writes 256 KiB at a time. A stream read in
 big pieces from the first, as a copy's is, keeps 64 in flight (2 MiB, as OpenSSH's own sftp
-does, and as much as sshj lets the server send at once); one read a little at a time, as a
-photo's start is for the thumbnail in it, keeps 16, so little is asked for that's never read.
+does, and as much as sshj lets the server send at once); one read a little at a time keeps 16, as a
+picture is, or its start for the thumbnail in it. So little is asked for that's never read, as
+nothing asked for can be called off, and all that's asked for after waits behind it. With 64, going
+back from a picture as the ones beside it came down left the next folder waiting 3.8 seconds at
+10 Mbit/s, and with 16 one second.
 
 A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
@@ -320,10 +323,12 @@ phone takes if need be, keeping its extension so the right app opens it: the cop
 the other app. Each goes in a folder of its own, as two names cut to fit can come out the same.
 
 Fetched files are kept (`fetched` in the cache folder, 512 MiB of them, where those wanted longest
-ago make way), so one opened before opens at once. Each is kept by its drawer, path, size and date,
-and used again only once the server says those are still what the file has. One that came at another
-size than it was listed at, or that has no date, couldn't be told from the next version of the file,
-so it's used the once. A file comes down to a folder beside them (`fetching`) and goes in whole.
+ago make way), so one opened before opens at once. What was last fetched for another app never makes
+way for the pictures looked at since, nor takes up their room: the app may still be reading it, and
+never says when it's done. Each is kept by its drawer, path, size and date, and used again only once
+the server says those are still what the file has. One that came at another size than it was listed
+at, or that has no date, couldn't be told from the next version of the file, so it's used the once.
+A file comes down to a folder beside them (`fetching`) and goes in whole.
 Removing a server lets them all go. The progress shows once a fetch has taken 0.3 seconds, so a file
 that's there already opens without a flash of it.
 
@@ -332,9 +337,9 @@ The viewers are screens of their own (`ui/viewer`), pushed on the place's histor
 The picture viewer swipes through the folder as Browse has just listed it, without listing it again.
 Until a picture is in, its thumbnail stands in for it, if there's one ready: kept from a grid, or
 the camera's own in the start of the file. Once the picture on show is in, or can't be had, the ones
-on either side come down too, so a swipe finds them there. Swiped past before that, a picture stops
-coming down, so the one on show has the connection to itself. One that couldn't be had ahead of time
-is tried again when it's swiped to.
+on either side come down too, so a swipe finds them there. Swiped past before it's in, a picture
+stops coming down, so the one on show has at most half a megabyte of it to wait for. One that
+couldn't be had ahead of time is tried again when it's swiped to.
 
 Grid tiles show thumbnails through the same Coil loader, with a fetcher of their own
 (`DrawerThumbnail`). A JPEG's thumbnail is the one the
