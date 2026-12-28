@@ -103,7 +103,16 @@ class SmbFileSystem(
                     SMB2CreateDisposition.FILE_OPEN,
                     null,
                 )
-            opened(SmbInput(file, offset, path))
+            // Fails as smbIo says: a read the server turns down isn't the end of the file, as
+            // smbj's own stream takes it for. The answer to closing it has nothing in it to know.
+            opened(
+                ReadAhead(
+                    position = offset,
+                    pieceBytes = READ_CHUNK,
+                    end = { smbIo(path) { file.closeNoWait() } },
+                    readAt = { at, bytes -> smbIo(path) { file.read(bytes, at) } },
+                )
+            )
         }
     }
 
@@ -418,54 +427,6 @@ private val SESSION_GONE =
         "STATUS_NETWORK_SESSION_EXPIRED",
         "STATUS_NETWORK_NAME_DELETED",
     )
-
-/**
- * A file on the share read from [position] on, a chunk at a time, and the next chunk only once the
- * last is used up, so a stream closed early leaves nothing on its way. It fails as [smbIo] says: a
- * read the server turns down fails, rather than ending the file early as smbj's own stream does.
- */
-private class SmbInput(
-    private val file: File,
-    private var position: Long,
-    private val path: String,
-) : InputStream() {
-    private val chunk = ByteArray(READ_CHUNK)
-    private var next = 0
-    private var held = 0
-    private var ended = false
-
-    override fun read(): Int = if (fill()) chunk[next++].toInt() and BYTE else -1
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        if (!fill()) return -1
-        val count = minOf(length, held - next)
-        chunk.copyInto(buffer, offset, next, next + count)
-        next += count
-        return count
-    }
-
-    override fun available(): Int = held - next
-
-    override fun close() = smbIo(path) { file.close() }
-
-    /** Whether there's more to read, asking the server for the next chunk if need be. */
-    private fun fill(): Boolean {
-        if (next < held) return true
-        if (ended) return false
-        val read = smbIo(path) { file.read(chunk, position, 0, chunk.size) }
-        if (read <= 0) {
-            ended = true
-            return false
-        }
-        position += read
-        next = 0
-        held = read
-        return true
-    }
-}
-
-private const val BYTE = 0xFF
 
 /** A file on the share written from [start] on, as a stream. It fails as [smbIo] says. */
 private class SmbOutput(private val file: File, private val path: String, start: Long = 0) :

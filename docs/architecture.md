@@ -83,8 +83,11 @@ program on the NAS itself, so a refresh could go on showing old names, sizes and
 miss what it is told. So tansu opens the folder itself, without a lease, and lists that.
 
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
-kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server
-turns down for the end of the file, so tansu reads with its own.
+kilobytes, and for the next pieces before they're wanted, up to four at once (`ReadAhead`), so the
+round trips overlap. The first piece is asked for alone: whoever reads no further, as for the
+thumbnail in the start of a photo, leaves nothing on its way. smbj's own stream asks for the next
+piece early too, but only the one, and it takes a read the server turns down for the end of the
+file.
 
 SFTP reads ask for the next pieces before they're read. sshj asks for each piece as much as is
 read at once, and drops every piece in flight when the server sends one short, as OpenSSH does

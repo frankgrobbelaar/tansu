@@ -221,9 +221,16 @@ class SmbFileSystemTest {
         smb().use { files ->
             runBlocking { files.write("/big.bin").use { it.write(bytes) } }
             val tail = runBlocking { files.read("/big.bin", offset = PART).use { it.readBytes() } }
-            val all = runBlocking { files.read("/big.bin").use { it.readBytes() } }
-
             assertArrayEquals(bytes.copyOfRange(PART.toInt(), BIG), tail)
+
+            // Whoever stops part-way, with more on its way, doesn't get in the next one's.
+            repeat(3) {
+                val start = runBlocking {
+                    files.read("/big.bin").use { it.readNBytes(PART.toInt()) }
+                }
+                assertArrayEquals(bytes.copyOf(PART.toInt()), start)
+            }
+            val all = runBlocking { files.read("/big.bin").use { it.readBytes() } }
             assertArrayEquals(bytes, all)
         }
     }
@@ -263,7 +270,7 @@ class SmbFileSystemTest {
 
     companion object {
         private const val SMB_PORT = 445
-        private const val BIG = 700 * 1024
+        private const val BIG = 3_000 * 1024
         private const val PART = 300 * 1024L
         private const val PRIME = 251
 
