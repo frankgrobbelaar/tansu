@@ -9,11 +9,13 @@ import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,6 +77,25 @@ class CarryOnTest : JobsFixture() {
         // The last stretch before the break is written again, in case it was left with gaps.
         assertEquals(listOf(BREAK - JobRun.WRITTEN_AGAIN), nas.writeOffsets)
         assertEquals(listOf(0L, BREAK - JobRun.WRITTEN_AGAIN), phone.readOffsets)
+        assertEquals(BIG.toLong(), jobs.job(id).progress.bytesDone)
+    }
+
+    @Test
+    fun `a server that's gone for a while leaves the progress where it was`() = runTest {
+        val jobs = jobs()
+        val path = "/DCIM/Camera/film.mp4"
+        val from =
+            breaking(BREAK) { phone.failures[path] = FileSystemException.Unreachable("flaky") }
+
+        val id = jobs.copy(listOf(entry(phone, path)), from, photos, emptyMap())
+        advanceTimeBy(JobRun.RETRY_FOR_MILLIS / 2)
+
+        assertEquals(BREAK, jobs.job(id).progress.bytesDone)
+        assertNull(jobs.job(id).progress.secondsLeft)
+
+        phone.failures.clear()
+        advanceUntilIdle()
+        assertEquals(Job.Status.Done, jobs.job(id).status)
         assertEquals(BIG.toLong(), jobs.job(id).progress.bytesDone)
     }
 

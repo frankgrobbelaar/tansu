@@ -528,15 +528,9 @@ internal class JobRun(
                 ?: try {
                     val before = state.progress.bytesDone
                     retrying {
-                        // A retry starts the file again.
-                        progress {
-                            it.copy(
-                                bytesDone = before,
-                                current = from.name,
-                                currentPath = from.path,
-                            )
-                        }
-                        place(step, target)
+                        // Said at every go, so the speed is seen to drop while a server's gone.
+                        progress { it.copy(current = from.name, currentPath = from.path) }
+                        place(step, target, before)
                     }
                 } catch (e: FileSystemException) {
                     throw e.also { dropPartial(target) }
@@ -592,9 +586,10 @@ internal class JobRun(
 
     /**
      * Writes [step]'s file under this job's hidden name beside where it goes, checks it's all
-     * there, then gives it its name. Says where it went.
+     * there, then gives it its name. Says where it went. The job had done [before] bytes until
+     * then.
      */
-    private suspend fun place(step: CopyFile, target: Side): String {
+    private suspend fun place(step: CopyFile, target: Side, before: Long): String {
         val hidden = hiddenFor(step, state.token)
         val landing = state.landing
         if (state.partial == hidden && landing != null) {
@@ -614,7 +609,7 @@ internal class JobRun(
                 partialAs = stamp,
                 landing = null,
             )
-        val wrote = stream(step.from, hidden, target, start)
+        val wrote = stream(step.from, hidden, target, start) { moved(before + it) }
         // Whole, as far as where it came from says now: a file still being written isn't. Another
         // app's shared file may not say its size, which it gives as 0.
         val now =
@@ -732,28 +727,38 @@ internal class JobRun(
 
     /**
      * Streams [from] into [path], this job's own hidden file, from [start] on: from nothing if a
-     * server won't write part-way into a file. Says how much the hidden file holds now.
+     * server won't write part-way into a file. Says how much the hidden file holds now, and tells
+     * [holding] with each piece.
      */
-    private suspend fun stream(from: Entry, path: String, target: Side, start: Long): Long {
+    private suspend fun stream(
+        from: Entry,
+        path: String,
+        target: Side,
+        start: Long,
+        holding: (Long) -> Unit,
+    ): Long {
         val carried = if (start > 0) target.files.writingFrom(path, start) else null
         if (carried == null) {
             // Where the file comes from first, so one that can't be read leaves nothing behind.
             return atSource { source.files.read(from.path) }
                 .use { input ->
-                    target.files.write(path, replace = true).use { pump(input, it, 0, ::moved) }
+                    target.files.write(path, replace = true).use { pump(input, it, 0, holding) }
                 }
         }
-        progress { it.copy(bytesDone = it.bytesDone + start) }
         return carried.use { output ->
             atSource { source.files.read(from.path, start) }
-                .use { pump(it, output, start, ::moved) }
+                .use { pump(it, output, start, holding) }
         }
     }
 
-    /** [count] more bytes went through, just now. */
-    private fun moved(count: Int) {
+    /**
+     * More went through, just now, which makes [bytes] of the job's. Until some does, what's done
+     * stays as it was: a file that broke off doesn't seem to start again as its server's waited
+     * for.
+     */
+    private fun moved(bytes: Long) {
         patience.moved()
-        progress { it.copy(bytesDone = it.bytesDone + count) }
+        progress { it.copy(bytesDone = bytes) }
     }
 
     // Deleting
@@ -1071,14 +1076,14 @@ private suspend fun FileSystem.writingFrom(path: String, start: Long): OutputStr
     }
 
 /**
- * Copies [input] into [output], which holds [start] bytes already, telling [moved] of each piece.
- * Says how many it holds.
+ * Copies [input] into [output], which holds [start] bytes already. Says how many it holds then, and
+ * tells [holding] with each piece.
  */
 private suspend fun pump(
     input: InputStream,
     output: OutputStream,
     start: Long,
-    moved: (Int) -> Unit,
+    holding: (Long) -> Unit,
 ): Long {
     var wrote = start
     val buffer = ByteArray(JobRun.CHUNK)
@@ -1088,7 +1093,7 @@ private suspend fun pump(
         if (read < 0) break
         output.write(buffer, 0, read)
         wrote += read
-        moved(read)
+        holding(wrote)
     }
     return wrote
 }

@@ -293,8 +293,9 @@ isn't said until the server is next needed: nobody asked for the look.
 - Whatever goes wrong with one file or folder is put against it, and the job and the queue go on.
   A full disk or a refusal fails the file at once; a server that stops answering is retried for
   at least 30 seconds from when it stopped, or from when bytes last went through, so a link that
-  drops now and then keeps going, then the job pauses and says which server it lost. Cancelling, even a paused job,
-  deletes the file half written; finished files stay.
+  drops now and then keeps going, then the job pauses and says which server it lost. How far it got
+  stays on show meanwhile, and only its speed drops. Cancelling, even a paused job, deletes the file
+  half written; finished files stay.
 - Links are never gone through to delete or move what they point to. A picked link is followed for
   what's in it, and a move removes only the link; links inside a folder are left. A walk keeps the
   ids of the folders it's in, from the drawer's top down, so a folder with one of those ids, a Samba

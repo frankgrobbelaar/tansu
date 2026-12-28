@@ -12,6 +12,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   install is in sight without scrolling.
 - Folders on a server open quickly while files are copied to or from it, as copies have a connection
   of their own. On a slow connection, a folder could take several seconds to open meanwhile.
+- A copy whose server drops out for a while goes on showing how far it got, where it seemed to start
+  again from nothing until the server was back.
 - Pictures, videos and music copied, moved or saved onto the phone show in Gallery and other apps at
   once, where they stayed out until Android next looked for new ones.
 - Sorted by date, folders that changed today are in the right order among themselves too.
