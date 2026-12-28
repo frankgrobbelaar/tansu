@@ -428,9 +428,9 @@ class SftpFileSystemTest {
                     }
                 }
             }
-            // Left to itself for a while, it waits with this much on its way.
+            // Left to itself for a while, it waits with some on its way.
             writing.join(STALL_MILLIS)
-            assertEquals(FileSystem.UNSURE_END.toLong(), sent.get())
+            assertTrue(sent.get() in 1..FileSystem.UNSURE_END)
 
             answering.countDown()
             writing.join()

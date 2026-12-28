@@ -7,9 +7,9 @@ import com.hierynomus.security.jce.JceMac
 
 /**
  * The cryptography smbj uses: BouncyCastle's, as smbj has it for Android, but for the signatures on
- * messages, which are the system's. smbj signs all it sends, so a server signs all it answers, and
- * the one thread that reads the answers checks each. BouncyCastle does that in Java, which held
- * files up on a fast network; Android does it on the processor's own instructions.
+ * messages, which are the system's. Unless it's a guest, smbj signs all it sends, so a server signs
+ * all it answers, and the one thread that reads the answers checks each. BouncyCastle does that in
+ * Java, which held files up on a fast network; Android does it on the processor's own instructions.
  */
 internal class SmbSecurity(private val rest: SecurityProvider = BCSecurityProvider()) :
     SecurityProvider by rest {

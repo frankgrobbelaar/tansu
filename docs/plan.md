@@ -74,7 +74,9 @@ was still sending; with smaller things, each is fixed and tested where it can be
 - Closing an SFTP copy before its end, or a file coming down for another app, waits behind up to
   65 × 32 KiB still in flight, as the server answers the close after them: 1.7 seconds at 10 Mbit/s,
   and so does whatever's asked for next. Fewer in flight would slow copies on fast links to servers
-  far away. A picture keeps a quarter of that.
+  far away. A picture keeps a quarter of that. A folder opened while a file goes up waits behind the
+  17 pieces of it on their way: 1.3 seconds at 10 Mbit/s. A connection of their own for jobs would
+  keep them out of Browse's way.
 - Files tansu copies or saves onto the phone aren't in Android's own list of media until it next
   looks for new ones, so copied pictures don't show in Gallery at once. Each is written under a
   hidden name and then renamed, which Android's list doesn't follow; `MediaScannerConnection` could

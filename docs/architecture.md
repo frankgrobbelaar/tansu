@@ -99,10 +99,10 @@ thumbnail in the start of a photo, leaves nothing on its way. One read a little 
 picture is, has two at most. smbj's own stream asks for the next piece early too, but only the one,
 and it takes a read the server turns down for the end of the file.
 
-smbj signs every message it sends once it's signed in, so a server signs all it answers, and the one
-thread that reads the answers checks each. Android works those signatures out (`SmbSecurity`), on
-the processor's own instructions: SMB 3's at about 780 MB/s on the emulator, where BouncyCastle, in
-Java, managed 88.
+Signed in, and not as a guest, smbj signs every message it sends, unless the server wants them
+encrypted instead. So a server signs all it answers, and the one thread that reads the answers
+checks each. Android works those signatures out (`SmbSecurity`), on the processor's own
+instructions: SMB 3's at about 780 MB/s on the emulator, where BouncyCastle, in Java, managed 88.
 
 SFTP reads ask for the next pieces before they're read. sshj asks for each piece as much as is
 read at once, and drops every piece in flight when the server sends one short, as OpenSSH does
@@ -116,11 +116,11 @@ nothing asked for can be called off, and all that's asked for after waits behind
 back from a picture as the ones beside it came down left the next folder waiting 3.8 seconds at
 10 Mbit/s, and with 16 one second.
 
-SFTP writes go out 32 KiB at a time too, with up to 32 on their way before the server has answered
-for the first. With the 16 of sshj's own uploads, a copy mostly waited for answers: on the emulator
-it went up at 10 to 15 MB/s, and now at 20 to 22. Any of those on their way can be lost with the
-connection, so that's also how much of a file's end a job writes again when it carries on with it
-(`FileSystem.UNSURE_END`).
+SFTP writes go out 32 KiB at a time too, with up to 17 on their way before the server has answered
+for the first, as in sshj's own uploads. More would help only on a fast uplink to a server far off,
+and a folder opened meanwhile waits behind them all: 1.3 seconds at 10 Mbit/s, and 2.3 with 32. Any
+of them can be lost with the connection, so a job writes more than that of a file's end again when
+it carries on with it (`FileSystem.UNSURE_END`).
 
 A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
@@ -144,16 +144,17 @@ so the server is broken, or means harm. Only disk shares are offered, not IPC$, 
 special shares like C$. When the server can't say, the message stands alone, with Edit server.
 
 BouncyCastle is registered in full at start-up, in place of Android's cut-down copy, because
-sshj's key exchanges need it; smbj uses it to sign in.
+sshj's key exchanges need it; smbj uses it to sign in, and to encrypt where a server asks for that.
 
 SSH asks for AES-GCM first, worked out by Android (`SshConfig.kt`), which uses the processor's own
 AES instructions. sshj's first choice, ChaCha20, is worked out in Java by BouncyCastle: on the
-emulator, with the network all but out of the way, it took 40% of a download's time, and files
-came down at 16 to 22 MB/s, where they now do at 27 to 45. A server without AES-GCM gets what sshj
-would have asked for. Every connection shares one sshj configuration, made in the background as
-soon as there's an SFTP server, as making the first takes about half a second: BouncyCastle goes
-through all it can do again for each thing it hasn't been asked for before. Nothing goes to the
-server for that.
+emulator, with the network all but out of the way, it took 40% of a download's time, and files came
+down at 16 to 22 MB/s, where they now do at 27 to 45. A server whose own processor has no AES
+instructions, as an old ARM one may not, does spend more on it than on ChaCha20. One without AES-GCM
+gets what sshj would have asked for. Every connection shares one sshj configuration, made in the
+background as soon as there's an SFTP server, as making the first takes about half a second:
+BouncyCastle goes through all it can do again for each thing it hasn't been asked for before.
+Nothing goes to the server for that.
 
 ## Remembering and looking ahead
 
@@ -212,7 +213,7 @@ nobody asked for the look.
   as when Tailscale moves from Wi-Fi to mobile data, carries on from where it was rather than
   starting again, whether the job tried again by itself or was paused and resumed: its hidden
   half stays, and the job writes on from its end, less the last MiB, which a broken connection
-  may have left with gaps (SFTP has up to 32 writes of 32 KiB on their way). It does so only for
+  may have left with gaps (SFTP has up to 17 writes of 32 KiB on their way). It does so only for
   the file the half is of (two paths can share a hidden name's short hash), and only while the
   source still has the size and date a fresh look gave when the half was begun, before it's
   carried on with and again after; otherwise the file starts again. Afterwards the half must hold
