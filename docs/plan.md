@@ -71,12 +71,10 @@ was still sending; with smaller things, each is fixed and tested where it can be
 
 ## Left for later
 
-- Closing an SFTP copy before its end, or a file coming down for another app, waits behind up to
-  65 × 32 KiB still in flight, as the server answers the close after them: 1.7 seconds at 10 Mbit/s,
-  and so does whatever's asked for next. Fewer in flight would slow copies on fast links to servers
-  far away. A picture keeps a quarter of that. A folder opened while a file goes up waits behind the
-  17 pieces of it on their way: 1.3 seconds at 10 Mbit/s. A connection of their own for jobs would
-  keep them out of Browse's way.
+- Stopping an SFTP download before its end waits for up to 65 × 32 KiB still on its way, as the
+  server answers the close after them: 1.7 seconds at 10 Mbit/s. Fewer would slow copies on fast
+  links to servers far away. Going back from a picture as it comes down waits for a quarter of that,
+  as pictures share Browse's connection.
 
 ## Decided
 

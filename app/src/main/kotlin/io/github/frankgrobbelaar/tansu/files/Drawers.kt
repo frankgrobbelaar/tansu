@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Every drawer: the phone, then each server in the order it was added. A server keeps its drawer,
- * with its file system and so its connection, until the server is edited or removed.
+ * with its file system and so its connections, until the server is edited or removed.
  */
 class Drawers(
     private val phone: Drawer,

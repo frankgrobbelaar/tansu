@@ -507,7 +507,7 @@ private class SftpOutput(
 
         /**
          * As sshj's own uploads have, and it has one more on its way than it's told: well within
-         * [FileSystem.UNSURE_END], and a folder opened meanwhile waits behind them all.
+         * [FileSystem.UNSURE_END], and closing waits for them all.
          */
         const val UNCONFIRMED_WRITES = 16
     }

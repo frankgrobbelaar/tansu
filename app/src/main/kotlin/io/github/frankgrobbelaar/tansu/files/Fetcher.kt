@@ -112,7 +112,10 @@ class Fetcher(
         try {
             half.mkdirs()
             val copy = File(half, fitted(entry.name))
-            drawer.fileSystem.read(entry.path).use { it.saveTo(copy, pieceBytes, progress) }
+            // A big one for another app would hold up what's browsed, once it's cancelled.
+            val isBig = pieceBytes == BIG_PIECE && entry.size > BIG_FILE
+            val files = if (isBig) drawer.fileSystem.forTransfer() else drawer.fileSystem
+            files.read(entry.path).use { it.saveTo(copy, pieceBytes, progress) }
             // One that has changed since it was listed, or has no date to tell, isn't found again.
             val isKnown = copy.length() == entry.size && entry.modified > 0
             val kept = if (isKnown) folderFor(drawer, entry) else File(folder, half.name)
@@ -194,6 +197,9 @@ internal suspend fun InputStream.saveTo(
 
 /** What's read at a time of a file that's waited for, so it's asked for far ahead. */
 private const val BIG_PIECE = 256 * 1024
+
+/** What makes a file worth a connection of its own, which takes a moment to make. */
+private const val BIG_FILE = 4 * 1024 * 1024L
 
 /**
  * What's read at a time of a picture, which may be swiped or scrolled past before it's in, so not

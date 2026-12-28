@@ -17,7 +17,15 @@ open class RememberingFixture {
     protected fun TestScope.remembering(
         reach: Int = RememberingFileSystem.SERVER_REACH,
         files: FileSystem = disk,
-    ) = RememberingFileSystem(files, reach, UnconfinedTestDispatcher(testScheduler), { now })
+        transfers: FileSystem? = null,
+    ) =
+        RememberingFileSystem(
+            files,
+            reach,
+            UnconfinedTestDispatcher(testScheduler),
+            { now },
+            transfers,
+        )
 
     protected fun millis() = now.toInstant().toEpochMilli()
 

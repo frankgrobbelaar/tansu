@@ -99,9 +99,10 @@ class AppContainer(
             phone,
             servers.all,
             { server ->
-                RememberingFileSystem(
+                val connect = {
                     fileSystemFor(server, secrets) { key -> keepAlgorithm(server.id, key) }
-                )
+                }
+                RememberingFileSystem(files = connect(), transfers = connect())
             },
             scope,
         )

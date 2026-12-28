@@ -4,6 +4,7 @@ import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.forTransfer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -361,7 +362,13 @@ class Jobs(
         outside[where.drawerId]
             ?: drawers.value
                 .find { it.id == where.drawerId }
-                ?.let { Side(it.fileSystem, remote = it.kind != Drawer.Kind.Phone, name = it.name) }
+                ?.let {
+                    Side(
+                        files = it.fileSystem.forTransfer(),
+                        remote = it.kind != Drawer.Kind.Phone,
+                        name = it.name,
+                    )
+                }
 
     private companion object {
         const val TOKEN_LENGTH = 8

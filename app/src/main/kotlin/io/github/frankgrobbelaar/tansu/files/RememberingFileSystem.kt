@@ -1,6 +1,7 @@
 package io.github.frankgrobbelaar.tansu.files
 
 import java.io.Closeable
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.ZonedDateTime
 import java.util.PriorityQueue
@@ -33,6 +34,8 @@ class RememberingFileSystem(
     private val reach: Int = SERVER_REACH,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
+    /** The same files over a connection of their own, for what a transfer reads and writes. */
+    private val transfers: FileSystem? = null,
 ) : FileSystem by files, ListsShares, Closeable {
     private val memory = Memory()
 
@@ -245,10 +248,48 @@ class RememberingFileSystem(
         }
     }
 
+    /**
+     * The drawer for one transfer, such as a job. What it reads and writes goes over a connection
+     * of its own, if there's one for that, so a folder opened meanwhile doesn't wait behind all
+     * that's on its way.
+     */
+    fun forTransfer(): FileSystem = transfers?.let(::Transfer) ?: this
+
+    private inner class Transfer(private val own: FileSystem) :
+        FileSystem by this@RememberingFileSystem {
+        /** The connection that turned out to work, which it keeps to. */
+        @Volatile private var carrier: FileSystem? = null
+
+        override suspend fun read(path: String, offset: Long): InputStream = carrying {
+            it.read(path, offset)
+        }
+
+        override suspend fun write(path: String, replace: Boolean): OutputStream =
+            changing(path) { carrying { it.write(path, replace) } }
+
+        override suspend fun writeAt(path: String, offset: Long): OutputStream =
+            changing(path) { carrying { it.writeAt(path, offset) } }
+
+        /**
+         * Some servers let tansu in only so many times at once, and say so in as many ways: then it
+         * shares the connection there is. A file that's to blame itself fails on that one too.
+         */
+        private suspend fun <T> carrying(call: suspend (FileSystem) -> T): T {
+            carrier?.let {
+                return call(it)
+            }
+            return try {
+                call(own).also { carrier = own }
+            } catch (_: FileSystemException) {
+                call(files).also { carrier = files }
+            }
+        }
+    }
+
     override suspend fun shares(): List<String> = (files as? ListsShares)?.shares().orEmpty()
 
     override fun close() {
-        (files as? Closeable)?.close()
+        listOf(files, transfers).forEach { (it as? Closeable)?.close() }
     }
 
     private fun millis() = now().toInstant().toEpochMilli()
@@ -275,6 +316,10 @@ class RememberingFileSystem(
 /** Lists the folder at [path] to show it, which a drawer with a memory remembers the longest. */
 suspend fun FileSystem.open(path: String): List<Entry> =
     if (this is RememberingFileSystem) open(path) else list(path)
+
+/** These files for one transfer, which a drawer may have a connection of its own for. */
+fun FileSystem.forTransfer(): FileSystem =
+    if (this is RememberingFileSystem) forTransfer() else this
 
 /**
  * The folders among [entries] to look into with [rows] of them in sight: those, then the next few,

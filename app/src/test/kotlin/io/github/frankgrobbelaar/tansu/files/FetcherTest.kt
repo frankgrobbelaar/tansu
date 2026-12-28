@@ -102,6 +102,32 @@ class FetcherTest {
     }
 
     @Test
+    fun `a big file for another app comes over the connection for transfers, and no other does`() {
+        val transfers = mutableListOf<String>()
+        val files =
+            RememberingFileSystem(
+                counted,
+                transfers =
+                    object : FileSystem by nas {
+                        override suspend fun read(path: String, offset: Long): InputStream =
+                            nas.read(path, offset).also { transfers += path }
+                    },
+            )
+        val film = put("/film.mkv", "f".repeat(5 * 1024 * 1024))
+        val plan = put("/plan.pdf", "plan")
+        val photo = put("/photo.jpg", "p".repeat(5 * 1024 * 1024))
+        val fetcher = Fetcher(folder.root)
+
+        runBlocking {
+            fetcher.fetch(drawer(files), listOf(film, plan))
+            fetcher.fetchPicture(drawer(files), photo)
+        }
+
+        assertEquals(listOf("/film.mkv"), transfers)
+        assertEquals(listOf("/plan.pdf", "/photo.jpg"), read)
+    }
+
+    @Test
     fun `a file fetched before is there at once, for as long as the server's hasn't changed`() =
         runBlocking {
             val fetcher = Fetcher(folder.root)

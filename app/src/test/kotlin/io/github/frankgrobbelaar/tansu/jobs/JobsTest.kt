@@ -3,13 +3,16 @@ package io.github.frankgrobbelaar.tansu.jobs
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.nameOf
 import io.github.frankgrobbelaar.tansu.files.parentOf
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -37,6 +40,27 @@ class JobsTest : JobsFixture() {
         assertEquals(job.progress.bytesTotal, job.progress.bytesDone)
         assertEquals(2, job.progress.itemsDone)
         assertTrue(phone.exists("/DCIM/Camera/IMG_1.jpg"))
+    }
+
+    @Test
+    fun `what a job copies goes over the server's connection for transfers`() = runTest {
+        val carried = mutableListOf<String>()
+        val transfers =
+            object : FileSystem by nas {
+                override suspend fun write(path: String, replace: Boolean): OutputStream =
+                    nas.write(path, replace).also { carried += parentOf(path) }
+            }
+        val io = UnconfinedTestDispatcher(testScheduler)
+        val files = RememberingFileSystem(nas, io = io, transfers = transfers)
+        drawers.value =
+            drawers.value.map { if (it.id == "nas") it.copy(fileSystem = files) else it }
+        val jobs = jobs()
+
+        jobs.copy(listOf(entry(phone, "/DCIM/Camera/Trip")), camera, photos, emptyMap())
+        advanceUntilIdle()
+
+        assertEquals("three", nas.text("/Photos/Trip/IMG_3.jpg"))
+        assertEquals(listOf("/Photos/Trip"), carried)
     }
 
     @Test

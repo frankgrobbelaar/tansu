@@ -112,6 +112,30 @@ class SmbFileSystemTest {
     }
 
     @Test
+    fun `what one connection writes, the other renames, dates and lists at once`() {
+        smb().use { browsing ->
+            smb().use { transfers ->
+                val job = RememberingFileSystem(browsing, transfers = transfers).forTransfer()
+                runBlocking {
+                    job.createFolder("/Carried")
+                    job.write("/Carried/film.part").use { it.write(ByteArray(BIG)) }
+                    assertEquals(BIG.toLong(), job.stat("/Carried/film.part")?.size)
+                    job.setModified("/Carried/film.part", 1_700_000_000_123)
+                    job.rename("/Carried/film.part", "/Carried/film.mkv")
+                    val film = job.list("/Carried").single()
+
+                    assertEquals("film.mkv", film.name)
+                    assertEquals(BIG.toLong(), film.size)
+                    assertEquals(1_700_000_000_123, film.modified)
+                    job.read("/Carried/film.mkv").use { assertEquals(BIG, it.readBytes().size) }
+                    job.delete("/Carried/film.mkv")
+                    assertEquals(emptyList<Entry>(), job.list("/Carried"))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `folders are looked into many at a time, over the one connection`() {
         val made = "2024-03-01 10:00:00"
         val script =

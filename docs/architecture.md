@@ -27,11 +27,21 @@ delete. Screens and jobs only ever see this interface.
 | Drawer | Built on | Notes |
 | --- | --- | --- |
 | Phone | `java.nio`, with All files access | The phone's shared storage |
-| SMB | smbj | One connection and session per server, reused; SMB 2 and 3 |
-| SFTP | sshj | One SSH connection per server, reused; host key checked against the pinned one |
+| SMB | smbj | SMB 2 and 3 |
+| SFTP | sshj | The host key is checked against the pinned one |
 
-A connection opens on first use, is shared by browsing and jobs, and reconnects after a drop.
-`Drawers` keeps one `FileSystem` per server, and so one connection, until the server is edited or
+Each server has two connections, which open on first use, stay open, and reconnect after a drop:
+one for browsing, and one for what's in the files that jobs copy, or that come down for another
+app if they're over 4 MiB (`FileSystem.forTransfer`). On one connection, what's asked for waits
+behind all that's on its way already. With SFTP over a simulated link of 10 Mbit/s, 40 ms there and
+back, with room for 128 KB to queue, a folder that opens in 0.2 seconds took 3.4 as a file came
+down, and 0.75 as one went up; with two it takes 0.4 either way. At 4 Mbit/s it was 8.5 and 1.6
+seconds, and is 0.7. What queues in the network itself holds up both, though: with room for 1 MB, a
+folder takes as long as before as a file goes up, and 1.6 seconds as one comes down. The rest of a
+job, such as listing, renaming and deleting, goes over Browse's connection, as it's soon through. A
+server that won't let tansu in twice at once has its jobs share that one, each job trying once.
+
+`Drawers` keeps one `FileSystem` per server, and so its connections, until the server is edited or
 removed. Library errors become a few typed errors (`FileSystemException`: `Unreachable`,
 `AuthFailed`, `BadKey`, `SecurityKeyNeeded`, `GuestRefused`, `LetInAsGuest`, `Incompatible`,
 `Unexpected`, `ShareMissing`, `HostKeyUnknown`, `HostKeyChanged`, `NotFound`, `AccessDenied`,
@@ -112,15 +122,14 @@ read from as many pieces as it takes, so a copy still writes 256 KiB at a time. 
 big pieces from the first, as a copy's is, keeps 64 in flight (2 MiB, as OpenSSH's own sftp
 does, and as much as sshj lets the server send at once); one read a little at a time keeps 16, as a
 picture is, or its start for the thumbnail in it. So little is asked for that's never read, as
-nothing asked for can be called off, and all that's asked for after waits behind it. With 64, going
-back from a picture as the ones beside it came down left the next folder waiting 3.8 seconds at
-10 Mbit/s, and with 16 one second.
+nothing asked for can be called off, and all that's asked for after on that connection waits behind
+it. With 64, going back from a picture as the ones beside it came down left the next folder waiting
+3.8 seconds at 10 Mbit/s, and with 16 one second.
 
 SFTP writes go out 32 KiB at a time too, with up to 17 on their way before the server has answered
 for the first, as in sshj's own uploads. More would help only on a fast uplink to a server far off,
-and a folder opened meanwhile waits behind them all: 1.3 seconds at 10 Mbit/s, and 2.3 with 32. Any
-of them can be lost with the connection, so a job writes more than that of a file's end again when
-it carries on with it (`FileSystem.UNSURE_END`).
+and stopping a job waits for them all. Any of them can be lost with the connection, so a job writes
+more than that of a file's end again when it carries on with it (`FileSystem.UNSURE_END`).
 
 A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
@@ -403,7 +412,7 @@ WebPs if they can be seen through, in Coil's disk cache (`thumbnails` in the cac
 by drawer, path, size and date, so a folder seen once shows at once after, even after tansu
 restarts; one the phone has no room for is shown all the same. The phone's aren't kept: they're
 about as quick to make again.
-Each drawer makes four at a time, since every read from an SMB server shares its one connection; a
+Each drawer makes four at a time, since they all come over Browse's one connection; a
 tile scrolled away before its turn reads nothing, and one cancelled while its picture comes down
 closes the stream and keeps nothing.
 
