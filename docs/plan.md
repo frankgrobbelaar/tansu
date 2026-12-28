@@ -72,7 +72,11 @@ links on Samba shares, of transfers' own connection and of the picture viewer's 
 deleting, moving or renaming a link on an SMB share could take what it leads to, that a folder and
 a link to it side by side couldn't be told apart, that Back tapped twice closed tansu, that a
 picture given a deleted one's name went out of sight, and that turning the phone lost an open
-dialog; with smaller things, each is fixed and tested, the links against three versions of Samba.
+dialog. Another look at the links found that Samba 4.20 and 4.21 still went through one to something
+whose name Windows wouldn't take, or that differs from it only in capital letters, that folders made
+at once can have one id on Samba 4.11 to 4.16, and that a move put a folder and a link to it beside
+it both under whichever came first. With smaller things, each is fixed and tested, the links against
+four versions of Samba.
 
 ## Left for later
 
@@ -82,6 +86,10 @@ dialog; with smaller things, each is fixed and tested, the links against three v
   as pictures share Browse's connection.
 - On a Samba share, a link to an empty folder elsewhere isn't told from an empty folder of its own,
   so the folder it's in still takes on that one's date.
+- On Samba 4.11 to 4.16, an empty folder made in the same moment as the one it's in can pass for a
+  link back up to that. A copy or a move leaves it out then, saying so.
+- Renaming a folder that a job is copying into fails the file it's at, and leaves the half it had
+  written there, hidden.
 - A folder on its way to the phone when Android ended tansu, and then cancelled, shows in Gallery
   only once Android next looks for new pictures.
 - Pictures deleted in the viewer, but whose turn hasn't come as other jobs go first, show again if

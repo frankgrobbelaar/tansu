@@ -45,7 +45,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
     @Before
     fun layOut() {
         samba.run(
-            "rm -rf Kept Links Backups && mkdir -p Kept/full Kept/empty Links && " +
+            "rm -rf Kept Links Backups Made && mkdir -p Kept/full Kept/empty Links && " +
                 "printf film > Kept/full/a.mkv && printf note > Kept/note.txt && " +
                 "(cd Links && ln -s ../Kept/full ../Kept/empty ../Kept/note.txt .) && $OWNED"
         )
@@ -80,6 +80,59 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
         assertEquals(expected, became)
         assertEquals(KEPT, tree("Kept"))
         assertEquals(LINKS.map { if (goesThrough) it else "$it 2" }, links())
+    }
+
+    @Test
+    fun `a link leaves what it leads to alone whatever that's called`() {
+        // Names Windows couldn't take, which Samba lists as others and can't be asked for by, and
+        // one that differs from its link's only in capital letters.
+        samba.run(
+            "mkdir 'Kept/c: d' Links/R.E.M. && printf film > 'Kept/c: d/b.mkv' && " +
+                "printf song > Links/R.E.M./c.mp3 && printf text > Links/readme && cd Links && " +
+                "ln -s '../Kept/c: d/b.mkv' film && ln -s R.E.M. band && ln -s readme README && " +
+                OWNED
+        )
+        val names = listOf("film", "band", "README")
+        val real = "find Kept Links -type f | sort"
+        val before = samba.run(real)
+
+        val renamed = names.associateWith { tried { files.rename("/Links/$it", "/Links/$it 2") } }
+        val now = names.map { if (goesThrough) it else "$it 2" }
+        val deleted = now.map { tried { files.delete("/Links/$it") } }
+
+        assertEquals(before, samba.run(real))
+        assertEquals(names.associateWith { if (goesThrough) "Link" else null }, renamed)
+        val expected =
+            when {
+                takesLinks -> listOf(null, null, null)
+                goesThrough -> listOf("Link", "Link", "Link")
+                else -> listOf(null, "Unreadable", null)
+            }
+        assertEquals(expected, deleted)
+    }
+
+    @Test
+    fun `folders made at once are told apart, though a server may give them one id`() {
+        val made = 0..19
+        runBlocking {
+            files.createFolder("/Made")
+            for (n in made) {
+                files.createFolder("/Made/$n")
+                files.createFolder("/Made/$n/in")
+            }
+        }
+        samba.run(
+            "mkdir Links/made && for n in ${made.joinToString(" ")}; do " +
+                "touch Made/\$n/in/a && ln -s ../../Made/\$n/in Links/made/\$n; done && $OWNED"
+        )
+        val before = tree("Made")
+
+        val left = ran { copy(listOf(picked("/Made")), at("/Made"), download, emptyMap()) }
+        ran { delete(listOf(picked("/Links/made")), at("/Links/made")) }
+
+        assertEquals(emptyMap<String, Failure.Reason>(), left)
+        assertEquals(made.count(), phone.paths().count { it.endsWith("/in/a") })
+        assertEquals(before, tree("Made"))
     }
 
     @Test
@@ -167,6 +220,19 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
         assertEquals(left.toSortedSet(), tree("Backups"))
     }
 
+    @Test
+    fun `a folder and the link to it beside it stay behind as what they're in is moved`() {
+        samba.run("mkdir -p Backups/2026 && touch Backups/a Backups/2026/b")
+        samba.run("ln -s 2026 Backups/latest && $OWNED")
+        val stayed = ran { move(listOf(picked("/Backups")), at("/Backups"), download, emptyMap()) }
+
+        val both = setOf("/Backups/2026", LATEST)
+        assertEquals(both.associateWith { Failure.Reason.Twin }, stayed)
+        val left = setOf("Backups", "Backups/2026", "Backups/2026/b", "Backups/latest")
+        assertEquals(left.toSortedSet(), tree("Backups"))
+        assertEquals("", phone.text("/Download/Backups/a"))
+    }
+
     /** What [act] fails with; null if it doesn't. */
     private fun tried(act: suspend () -> Unit): String? = runBlocking {
         try {
@@ -219,6 +285,9 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
         samba.run("find Links -type l").lines().filter { it != "" }.map { it.drop(6) }.sorted()
 
     companion object {
+        /** Can give folders that were made at once one id. */
+        private const val OLDEST = "4.15.2"
+
         /** Before 4.20, Samba went about a link by its own name. */
         private const val OLD = "4.19.9"
         private const val BETWEEN = "4.21.4"
@@ -235,7 +304,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
         @JvmStatic
         @Parameterized.Parameters(name = "{0}, wide links: {1}")
         fun servers() =
-            listOf(OLD, BETWEEN, NEW).flatMap { version ->
+            listOf(OLDEST, OLD, BETWEEN, NEW).flatMap { version ->
                 listOf(false, true).map { wideLinks -> arrayOf<Any>(version, wideLinks) }
             }
 

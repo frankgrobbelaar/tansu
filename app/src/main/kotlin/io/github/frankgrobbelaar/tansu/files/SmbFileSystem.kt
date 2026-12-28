@@ -95,8 +95,7 @@ class SmbFileSystem(
                     size = if (isFolder) 0 else info.standardInformation.endOfFile,
                     modified = info.basicInformation.lastWriteTime.toEpochMillis(),
                     // The id a listing gives, so a job knows the folders above what it walks.
-                    id =
-                        if (isFolder) smbFolderIdOf(info.internalInformation.indexNumber) else null,
+                    id = if (isFolder) markOf(info)?.entryId else null,
                 )
             } catch (e: SMBApiException) {
                 if (e.status.name in NOT_FOUND) null else throw e
@@ -396,6 +395,19 @@ class SmbFileSystem(
             markOf(share.getFileInformation(smbPath(path)))
         }
 
+        override fun named(path: String) = told {
+            share
+                .open(
+                    smbPath(path),
+                    EnumSet.of(AccessMask.FILE_READ_ATTRIBUTES),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    EnumSet.of(SMB2CreateOptions.FILE_DIRECTORY_FILE),
+                )
+                .use { share.nameFor(it) }
+        }
+
         override fun listed(path: String) = told { listingOf(share.listNow(smbPath(path))) }
 
         private inline fun <T> told(ask: () -> T): T? =
@@ -421,7 +433,7 @@ class SmbFileSystem(
             modified = info.lastWriteTime.toEpochMillis(),
             isLink = info.isLink,
             // Samba shows a link to a folder as the folder, with the folder's own id.
-            id = if (isFolder) smbFolderIdOf(info.fileId) else null,
+            id = if (isFolder) markOf(info)?.entryId else null,
             isBehindLink = behindLink,
             hasTwin = hasTwin,
         )
@@ -556,16 +568,6 @@ internal inline fun <T> smbIo(path: String, block: () -> T): T =
         throw IOException(expected)
     }
 
-/**
- * A folder's id from its SMB file id, unless the server gives none: 0, as Samba can for a Mac, or
- * all ones, the id that isn't one, as ReFS can give.
- */
-internal fun smbFolderIdOf(fileId: Long): String? =
-    fileId.takeIf { it != 0L && it != NO_FILE_ID }?.toString()
-
-/** The file id that isn't one: all ones. */
-private const val NO_FILE_ID = -1L
-
 private val FileIdBothDirectoryInformation.isFolder: Boolean
     get() = EnumUtils.isSet(fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY)
 
@@ -587,15 +589,12 @@ private const val REPARSE_SYMLINK = 0xA000000CL
 private const val REPARSE_MOUNT_POINT = 0xA0000003L
 
 /** What was [listed], as far as it tells links from folders. */
-private fun listingOf(listed: List<FileIdBothDirectoryInformation>): FolderListing {
-    val inside = listed.filterNot { it.isDots }
-    return FolderListing(
+private fun listingOf(listed: List<FileIdBothDirectoryInformation>) =
+    FolderListing(
         own = listed.find { it.fileName == "." }?.let { markOf(it) },
         above = listed.find { it.fileName == ".." }?.let { markOf(it) },
-        names = inside.map { it.fileName },
-        folders = inside.filter { it.isFolder }.map { it.fileName },
+        inside = listed.filterNot { it.isDots }.map { Listed(it.fileName, it.fileId, it.isFolder) },
     )
-}
 
 /** The folders that are in what was [listed] more than once, under other names. */
 private fun twinsIn(listed: List<FileIdBothDirectoryInformation>): Set<FolderMark> =
@@ -608,16 +607,18 @@ private fun twinsIn(listed: List<FileIdBothDirectoryInformation>): Set<FolderMar
         .keys
 
 private fun markOf(info: FileIdBothDirectoryInformation): FolderMark? =
-    markOf(info.fileId, info.lastWriteTime, info.changeTime)
+    FolderMark.of(
+        info.fileId,
+        written = info.lastWriteTime.windowsTimeStamp,
+        changed = info.changeTime.windowsTimeStamp,
+    )
 
 private fun markOf(info: FileAllInformation): FolderMark? =
-    info.basicInformation.let {
-        markOf(info.internalInformation.indexNumber, it.lastWriteTime, it.changeTime)
-    }
-
-private fun markOf(id: Long, written: FileTime, changed: FileTime): FolderMark? =
-    if (smbFolderIdOf(id) == null) null
-    else FolderMark(id, written.windowsTimeStamp, changed.windowsTimeStamp)
+    FolderMark.of(
+        info.internalInformation.indexNumber,
+        written = info.basicInformation.lastWriteTime.windowsTimeStamp,
+        changed = info.basicInformation.changeTime.windowsTimeStamp,
+    )
 
 /**
  * What smbj's own failure [e], not the server answering no, means for [server], on a session that's

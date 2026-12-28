@@ -232,6 +232,40 @@ class SambaLinksTest : JobsFixture() {
         }
 
     @Test
+    fun `a folder moved along with the link to it beside it stays, and so does the link`() =
+        runTest {
+            samba.link(LATEST, "/Media/Album")
+            val picks = listOf(checkNotNull(samba.stat(LATEST)), album())
+            val before = samba.paths()
+            val jobs = jobs()
+
+            val id = jobs.move(picks, media, photos, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(picks.map { it.path to Failure.Reason.Twin }, failures(jobs.job(id)))
+            assertEquals(before, samba.paths())
+            assertEquals(setOf("/Photos"), nas.paths())
+        }
+
+    @Test
+    fun `a folder is moved without one in it that has a link to it beside it`() = runTest {
+        share.file("/Media/Album/2026/b.jpg", "b")
+        samba.link("/Media/Album/latest", "/Media/Album/2026")
+        val jobs = jobs()
+
+        val id = jobs.move(listOf(album()), media, photos, emptyMap())
+        advanceUntilIdle()
+
+        val both = setOf("/Media/Album/2026", "/Media/Album/latest")
+        assertEquals(both.associateWith { Failure.Reason.Twin }, failures(jobs.job(id)).toMap())
+        assertEquals(
+            both + setOf("/Media", "/Media/Album", "/Media/Album/2026/b.jpg"),
+            samba.paths(),
+        )
+        assertEquals(setOf("/Photos", "/Photos/Album", "/Photos/Album/a.jpg"), nas.paths())
+    }
+
+    @Test
     fun `a folder copies with a link to it right beside it`() = runTest {
         samba.link(LATEST, "/Media/Album")
         val jobs = jobs()

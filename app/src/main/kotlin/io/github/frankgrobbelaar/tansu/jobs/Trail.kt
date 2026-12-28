@@ -34,15 +34,28 @@ internal class Trail(
         val id = entry.id ?: return linksLookLikeFolders && depth >= JobRun.DEEPEST
         return id in ids
     }
+
+    /**
+     * Why a copy leaves out [entry], where this trail is; null if it doesn't. A link would lead it
+     * somewhere else entirely, maybe back up the tree. One that's [moving] what's there leaves a
+     * folder that may be a link to one beside it as well: all that's in it would go with whichever
+     * of the two comes first, and leave the other empty.
+     */
+    fun leaves(entry: Entry, moving: Boolean): Failure.Reason? =
+        when {
+            entry.isLink || loopsAt(entry) -> Failure.Reason.Link
+            entry.hasTwin && moving -> Failure.Reason.Twin
+            else -> null
+        }
 }
 
 /**
- * Where the walks into a job's [picks] in [files] start, asked again with [patience]. What the
+ * Where the walks into the [job]'s picks in [files] start, asked again with [patience]. What the
  * picks are in is looked at once for all of them.
  */
 internal class Trailheads(
     private val files: FileSystem,
-    private val picks: List<Entry>,
+    private val job: Job,
     private val patience: Patience,
 ) {
     private val idsAbove = mutableMapOf<String, Set<String>>()
@@ -54,13 +67,14 @@ internal class Trailheads(
      * Fails if one of those folders can't be looked at: walked without that folder's id, a link
      * back up to it would take everything in it along.
      *
-     * If the pick [goes], what's beside it is looked at too, for one it may be a link to.
+     * If the pick goes, what's beside it is looked at too, for one it may be a link to.
      */
-    suspend fun trailIn(pick: Entry, goes: Boolean): Trail {
+    suspend fun trailIn(pick: Entry): Trail {
         val looks = files.linksLookLikeFolders
         val id = pick.id ?: return Trail(emptySet(), looks)
         val folder = parentOf(pick.path)
         val ids = idsAbove.getOrPut(folder) { idsUpFrom(folder) }
+        val goes = job.kind != Job.Kind.Copy
         return Trail(ids + id, looks, fromTwin = looks && goes && hasTwin(pick, folder))
     }
 
@@ -70,14 +84,19 @@ internal class Trailheads(
             .mapNotNull { path -> patience.retrying({ null }) { files.stat(path) }?.id }
             .toSet()
 
-    /** Whether another in [folder] is the very one [pick] is, and stays there. */
+    /**
+     * Whether another in [folder] is the very one [pick] is. One picked along with it doesn't count
+     * for a delete, as both go. A move would have all that's in it go with whichever comes first.
+     */
     private suspend fun hasTwin(pick: Entry, folder: String): Boolean {
         val there =
             beside.getOrPut(folder) {
                 patience.retrying({ null }) { files.list(folder) }.filter { it.hasTwin }
             }
         val itself = there.find { it.path == pick.path } ?: return false
-        return there.any { it.id == itself.id && picks.none { picked -> picked.path == it.path } }
+        val goAlong =
+            if (job.kind == Job.Kind.Delete) job.picks.map { it.path } else listOf(pick.path)
+        return there.any { it.id == itself.id && it.path !in goAlong }
     }
 }
 

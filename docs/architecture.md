@@ -138,19 +138,24 @@ in. Samba shows a link to a folder as the folder itself, with the folder's own f
 (`Entry.id`), in a listing and from `stat`, so a walk knows a link back up to a folder it's in, or
 to one above where it began. A link to a folder elsewhere shows only from the inside: the `..` in
 its listing is the folder that one is really in, not the one the link is in, so what's listed there
-is marked (`SmbLinks`, `Entry.isBehindLink`). That's believed only of a server that has been right
-about a folder's `..`, as some give none, or one that means nothing. If that hasn't come up yet, as
-when a job goes on after Android ended tansu, the server is put to the test with a few folders
-first. A link to a folder right beside it can't be told that way: the two list as one folder under
-two names, with the same id and dates, so both are marked (`Entry.hasTwin`), and nothing says which
-of them is the link.
+is marked (`SmbLinks`, `Entry.isBehindLink`). That's not believed of a server that's wrong about a
+folder's `..`, as some give none, or one that means nothing. If the server hasn't been right about
+one yet, as when a job goes on after Android ended tansu, it's put to the test with a few folders,
+and with one in each, as the first may all be links. A link to a folder right beside it can't be
+told that way: the two list as one folder under two names, with the same id and dates, so both are
+marked (`Entry.hasTwin`), and nothing says which of them is the link. Samba 4.11 to 4.16 can make a
+folder's id out of a date, which folders made at once then share. Such an id is below zero, and
+counts only along with when the folder was last written to.
 
 Deleting and renaming are for the link itself, never for what it leads to. On SMB that takes some
 care (`SmbFileSystem.onItself`), as servers go about a link in four ways:
 
 - Windows, and Samba from 4.22 on, open the link itself when asked to (`FILE_OPEN_REPARSE_POINT`).
-- Samba 4.20 and 4.21 open what the link leads to, whatever they're asked. Tansu asks what they call
-  what they opened: if that's something else, the link is left as it is (`FileSystemException.Link`).
+- Samba 4.20 and 4.21 open what the link leads to, whatever they're asked. Tansu asks for the path
+  they have for what they opened: if that's in another folder than the link, or is something else
+  beside it, the link is left as it is (`FileSystemException.Link`). A name that Windows wouldn't
+  take, such as one with a colon, is listed as another, so a different name alone doesn't make it a
+  link. Then the folder is listed, to see whether anything else there is the same file.
 - Samba before 4.20 goes by the name it's given, so the link goes. If it leads to a folder, though,
   Samba won't delete it unless that folder is empty.
 - With `wide links` on, so links may lead out of the share, any Samba goes by the name, and won't
@@ -326,7 +331,9 @@ isn't said until the server is next needed: nobody asked for the look.
   copy takes what that shows, as the folder it looks like.
 - A pick with a twin beside it, one of the two a link to the other, isn't gone into to delete or move
   it. A delete tries it as a link, by itself, which a server refuses if it's the folder; the job then
-  says that tansu can't tell the two apart. With both picked, both go.
+  says that tansu can't tell the two apart. With both picked, a delete takes both. A move takes
+  neither, nor two such folders in one it's moving: all that's in them would go with whichever comes
+  first, and leave the other empty.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

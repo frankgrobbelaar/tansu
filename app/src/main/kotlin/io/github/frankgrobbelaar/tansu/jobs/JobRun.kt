@@ -144,7 +144,7 @@ internal class JobRun(
     val job: Job
         get() = state.copy(done = done.toSet(), written = written.toSet())
 
-    private val trailheads = Trailheads(this.source.files, job.picks, patience)
+    private val trailheads = Trailheads(this.source.files, job, patience)
     private val meter = Meter()
 
     suspend fun run(): Job {
@@ -378,10 +378,9 @@ internal class JobRun(
         }
 
     /**
-     * [folder] and everything in it, as steps that recreate it at [path], merging into what's there
-     * if [replace]. Links inside it point somewhere else entirely, maybe back up the tree, so
-     * they're left where they are, and so is a folder the [trail] in it loops at. Files reached
-     * through a link are [keep]t on a move.
+     * [folder] and everything in it but what the [trail] in it leaves, as steps that recreate it at
+     * [path], merging into what's there if [replace]. Files reached through a link are [keep]t on a
+     * move.
      */
     private suspend fun walk(
         folder: Entry,
@@ -411,8 +410,9 @@ internal class JobRun(
                     }
             // Only what keeps its own name merges into or replaces what's there.
             val replaces = replace && childPath == own
+            val stays = trail.leaves(child, moving = state.kind == Job.Kind.Move && !keep)
             when {
-                child.isLink || trail.loopsAt(child) -> fail(child, Failure.Reason.Link)
+                stays != null -> fail(child, stays)
                 child.isFolder ->
                     steps += walk(child, childPath, replaces, keep, walked, trail.into(child))
                 else -> steps += CopyFile(child, childPath, replaces, keep)
@@ -424,7 +424,7 @@ internal class JobRun(
     /** The trail in [pick]; null if what it's in can't be looked at, which fails it. */
     private suspend fun trailIn(pick: Entry): Trail? =
         try {
-            trailheads.trailIn(pick, goes = state.kind != Job.Kind.Copy)
+            trailheads.trailIn(pick)
         } catch (e: FileSystemException) {
             fail(pick, reasonOf(e), atSource = true)
             null
