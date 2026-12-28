@@ -24,6 +24,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,119 +53,84 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import coil3.compose.AsyncImage
 import io.github.frankgrobbelaar.tansu.R
-import io.github.frankgrobbelaar.tansu.TansuApplication
-import io.github.frankgrobbelaar.tansu.TansuSettings
-import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
-import io.github.frankgrobbelaar.tansu.files.FileSystemException
-import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
-import io.github.frankgrobbelaar.tansu.files.browseOrder
 import io.github.frankgrobbelaar.tansu.files.open
+import io.github.frankgrobbelaar.tansu.jobs.Job
+import io.github.frankgrobbelaar.tansu.ui.NoticeEffect
+import io.github.frankgrobbelaar.tansu.ui.fetch.FetchedEffect
+import io.github.frankgrobbelaar.tansu.ui.fetch.FetchingDialog
+import io.github.frankgrobbelaar.tansu.ui.fetch.Purpose
 import io.github.frankgrobbelaar.tansu.ui.format.Human
+import io.github.frankgrobbelaar.tansu.ui.kit.JobCard
 import io.github.frankgrobbelaar.tansu.ui.kit.rememberTakesAWhile
+import io.github.frankgrobbelaar.tansu.ui.rememberNotificationAsk
+import io.github.frankgrobbelaar.tansu.ui.rememberOutside
+import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** The pictures in a folder, in Browse's order, and the one to start at. */
-data class PicturesUiState(
-    val pictures: List<Entry> = emptyList(),
-    val start: Int = 0,
-    /** Where they are, such as "NAS › Media › Photos". */
-    val label: String = "",
-    val loading: Boolean = true,
-    /** The folder couldn't be listed. */
-    val failed: Boolean = false,
-)
-
-/** A folder's pictures, as they were last listed, so they can be swiped through. */
-class PicturesViewModel(
-    drawers: StateFlow<List<Drawer>>,
-    settings: TansuSettings,
-    private val key: Viewer.Picture,
-    private val compute: CoroutineDispatcher = Dispatchers.Default,
-) : ViewModel() {
-    private val _state = MutableStateFlow(PicturesUiState())
-    val state: StateFlow<PicturesUiState> = _state.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            val drawer = drawers.value.find { it.id == key.drawerId }
-            _state.value =
-                if (drawer == null) {
-                    PicturesUiState(loading = false, failed = true)
-                } else {
-                    picturesIn(drawer, settings)
-                }
-        }
-    }
-
-    private suspend fun picturesIn(drawer: Drawer, settings: TansuSettings): PicturesUiState {
-        val label = labelOf(drawer, key.folder)
-        val choices = settings.choices.first()
-        return try {
-            val listed = remembered(drawer) ?: drawer.fileSystem.open(key.folder)
-            val pictures =
-                withContext(compute) {
-                    listed
-                        .filter { viewingOf(it) == Viewing.Picture }
-                        .filter { choices.showHidden || !it.isHidden }
-                        .sortedWith(browseOrder(choices.sort))
-                }
-            val start = pictures.indexOfFirst { it.path == key.path }.coerceAtLeast(0)
-            PicturesUiState(pictures, start, label, loading = false)
-        } catch (_: FileSystemException) {
-            PicturesUiState(label = label, loading = false, failed = true)
-        }
-    }
-
-    /** What Browse has just listed, unless the picture to start at isn't in it. */
-    private fun remembered(drawer: Drawer): List<Entry>? =
-        (drawer.fileSystem as? RememberingFileSystem)?.remembered(key.folder)?.takeIf { entries ->
-            entries.any { it.path == key.path }
-        }
-
-    companion object {
-        fun factory(key: Viewer.Picture): ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val container = (this[APPLICATION_KEY] as TansuApplication).container
-                PicturesViewModel(container.drawers.all, container.settings, key)
-            }
-        }
-    }
-}
-
-/** A folder as a person reads it: the drawer, then each folder down from its top. */
-internal fun labelOf(drawer: Drawer, folder: String): String =
-    (listOf(drawer.name) + folder.removePrefix(drawer.root).split('/').filter { it.isNotEmpty() })
-        .joinToString(" › ")
-
+/**
+ * The viewer, wired to its ViewModel. Once every picture has been deleted there's nothing to stay
+ * for.
+ */
 @Composable
 fun PictureRoute(
     key: Viewer.Picture,
     onBack: () -> Unit,
+    onOpenTransfers: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PicturesViewModel = viewModel(factory = PicturesViewModel.factory(key)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PictureScreen(state = state, drawerId = key.drawerId, onBack = onBack, modifier = modifier)
+    val snackbar = remember { SnackbarHostState() }
+    var dialog by remember { mutableStateOf<PictureDialog?>(null) }
+    val outside = rememberOutside(snackbar)
+    val askNotifications = rememberNotificationAsk()
+    val back by rememberUpdatedState(onBack)
+    LaunchedEffect(state.emptied) { if (state.emptied) back() }
+    FetchedEffect(state.fetches.fetched, outside, onHandle = viewModel::fetchedHandled)
+    NoticeEffect(state.notice, snackbar, onShow = viewModel::noticeShown)
+    // Another app can't read a server: the picture comes to the phone first.
+    val handOver = { picture: Entry, purpose: Purpose ->
+        when {
+            state.onServer -> viewModel.fetch(picture, purpose)
+            purpose == Purpose.Share -> outside.share(listOf(File(picture.path)))
+            else -> outside.open(File(picture.path))
+        }
+    }
+    Box(modifier = modifier) {
+        PictureScreen(
+            state = state,
+            drawerId = key.drawerId,
+            actions =
+                PictureActions(
+                    onShare = { handOver(it, Purpose.Share) },
+                    onDownload = { askNotifications { viewModel.download(it) } },
+                    onOpenOutside = { handOver(it, Purpose.Open) },
+                    onRename = { dialog = PictureDialog.Rename(it) },
+                    onDetails = { dialog = PictureDialog.Details(it) },
+                    onDelete = { dialog = PictureDialog.Delete(it) },
+                    onOpenTransfers = onOpenTransfers,
+                ),
+            onBack = onBack,
+        )
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+        )
+    }
+    state.fetches.fetching?.let { FetchingDialog(it, onCancel = viewModel::cancelFetch) }
+    PictureDialogHost(
+        dialog = dialog,
+        state = state,
+        onRename = viewModel::rename,
+        onDelete = { askNotifications { viewModel.delete(it) } },
+        onClose = { dialog = null },
+    )
 }
 
 /** Full screen on a dark backdrop: swipe for the next, pinch or double-tap to zoom. */
@@ -171,59 +138,77 @@ fun PictureRoute(
 fun PictureScreen(
     state: PicturesUiState,
     drawerId: String,
+    actions: PictureActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     DarkBars()
-    var chrome by rememberSaveable { mutableStateOf(true) }
     Box(modifier = modifier.fillMaxSize().background(Backdrop)) {
         when {
             state.loading ->
                 if (rememberTakesAWhile(true, drawerId))
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
+            // On its way back to Browse.
+            state.emptied -> Unit
             state.failed || state.pictures.isEmpty() ->
                 ViewerMessage(
                     text = stringResource(R.string.viewer_unreadable),
                     modifier = Modifier.align(Alignment.Center),
                 )
-            else -> {
-                val pager =
-                    rememberPagerState(initialPage = state.start.coerceIn(state.pictures.indices)) {
-                        state.pictures.size
-                    }
-                val picture = state.pictures[pager.currentPage.coerceIn(state.pictures.indices)]
-                var zoomed by remember { mutableStateOf(false) }
-                // Those that are there, or can't be had.
-                val through = remember { mutableStateSetOf<String>() }
-                HorizontalPager(
-                    state = pager,
-                    // The pictures on either side get ready too, so a swipe finds them there.
-                    beyondViewportPageCount = 1,
-                    userScrollEnabled = !zoomed,
-                    key = { state.pictures[it].path },
-                ) { page ->
-                    val path = state.pictures[page].path
-                    val away = abs(page - pager.currentPage)
-                    Zoomable(onZoom = { zoomed = it }, onTap = { chrome = !chrome }) { zoom ->
-                        ArrivingPicture(
-                            image = DrawerImage(drawerId, state.pictures[page]),
-                            current = away == 0,
-                            // The one on show has the way to itself till it's through.
-                            whole =
-                                away == 0 ||
-                                    path in through ||
-                                    (away == 1 && picture.path in through),
-                            onThrough = { through += path },
-                            pictureModifier = zoom,
-                        )
-                    }
-                }
-                Chrome(visible = chrome, modifier = Modifier.align(Alignment.TopCenter)) {
-                    ViewerTopBar(name = picture.name, label = state.label, onBack = onBack)
-                }
-                Chrome(visible = chrome, modifier = Modifier.align(Alignment.BottomCenter)) {
-                    PictureFoot(picture, place = pager.currentPage + 1, of = state.pictures.size)
-                }
+            else -> Pictures(state, drawerId, actions, onBack)
+        }
+    }
+}
+
+/**
+ * The pictures to swipe through, with the bar and the foot of the one on show, which a tap hides.
+ */
+@Composable
+private fun Pictures(
+    state: PicturesUiState,
+    drawerId: String,
+    actions: PictureActions,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    val pager =
+        rememberPagerState(initialPage = state.start.coerceIn(state.pictures.indices)) {
+            state.pictures.size
+        }
+    val picture = state.pictures[pager.currentPage.coerceIn(state.pictures.indices)]
+    // One that's deleted while zoomed doesn't leave the next one stuck.
+    var zoomed by remember(picture.path) { mutableStateOf(false) }
+    // Those that are there, or can't be had.
+    val through = remember { mutableStateSetOf<String>() }
+    Box(modifier = modifier.fillMaxSize()) {
+        HorizontalPager(
+            state = pager,
+            // The pictures on either side get ready too, so a swipe finds them there.
+            beyondViewportPageCount = 1,
+            userScrollEnabled = !zoomed,
+            key = { state.pictures[it].path },
+        ) { page ->
+            val path = state.pictures[page].path
+            val away = abs(page - pager.currentPage)
+            Zoomable(onZoom = { zoomed = it }, onTap = { chrome = !chrome }) { zoom ->
+                ArrivingPicture(
+                    image = DrawerImage(drawerId, state.pictures[page]),
+                    current = away == 0,
+                    // The one on show has the way to itself till it's through.
+                    whole = away == 0 || path in through || (away == 1 && picture.path in through),
+                    onThrough = { through += path },
+                    pictureModifier = zoom,
+                )
+            }
+        }
+        Chrome(visible = chrome, modifier = Modifier.align(Alignment.TopCenter)) {
+            PictureBar(picture, state, actions, onBack)
+        }
+        Chrome(visible = chrome, modifier = Modifier.align(Alignment.BottomCenter)) {
+            Column {
+                state.job?.let { UnderWay(it, actions.onOpenTransfers) }
+                PictureFoot(picture, place = pager.currentPage + 1, of = state.pictures.size)
             }
         }
     }
@@ -238,6 +223,12 @@ private fun Chrome(
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         content()
     }
+}
+
+/** The download or delete under way, once it's taken a moment: most are through before that. */
+@Composable
+private fun UnderWay(job: Job, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    if (rememberTakesAWhile(true, job.id.toString())) JobCard(job, onClick, modifier)
 }
 
 /** Which picture this is, its size and when it was taken or last changed. */

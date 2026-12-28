@@ -234,7 +234,11 @@ private fun screensFor(
         )
     }
     entry<Viewer.Picture>(keyIn) { key ->
-        PictureRoute(key, onBack = { history.removeLastOrNull() })
+        PictureRoute(
+            key = key,
+            onBack = { history.removeLastOrNull() },
+            onOpenTransfers = onOpenTransfers,
+        )
     }
     entry<Viewer.Video>(keyIn) { key -> VideoRoute(key, onBack = { history.removeLastOrNull() }) }
     entry<Viewer.Pdf>(keyIn) { key -> PdfRoute(key, onBack = { history.removeLastOrNull() }) }

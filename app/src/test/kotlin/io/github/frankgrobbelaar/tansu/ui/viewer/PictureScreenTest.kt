@@ -1,10 +1,15 @@
 package io.github.frankgrobbelaar.tansu.ui.viewer
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -81,10 +86,37 @@ class PictureScreenTest {
 
     private fun gate(path: String) = gates.computeIfAbsent(path) { CompletableDeferred() }
 
-    private fun show(start: Int) {
-        val pictures = (1..5).map { Entry("$it.jpg", "/$it.jpg", false, size = 10, modified = 1) }
-        val state = PicturesUiState(pictures, start, "NAS › Photos", loading = false)
-        compose.setContent { TansuTheme { PictureScreen(state, "nas", onBack = {}) } }
+    /** What was asked of the menu, and of which picture. */
+    private val asked = mutableListOf<String>()
+
+    private val actions =
+        PictureActions(
+            onShare = { asked += "share ${it.name}" },
+            onDownload = { asked += "download ${it.name}" },
+            onOpenOutside = { asked += "open ${it.name}" },
+            onRename = { asked += "rename ${it.name}" },
+            onDetails = { asked += "details ${it.name}" },
+            onDelete = { asked += "delete ${it.name}" },
+            onOpenTransfers = { asked += "transfers" },
+        )
+
+    private fun stateOf(vararg numbers: Int) =
+        PicturesUiState(
+            pictures = numbers.map { Entry("$it.jpg", "/$it.jpg", false, size = 10, modified = 1) },
+            label = "NAS › Photos",
+            loading = false,
+            onServer = true,
+        )
+
+    private fun show(state: () -> PicturesUiState) {
+        compose.setContent { TansuTheme { PictureScreen(state(), "nas", actions, onBack = {}) } }
+    }
+
+    private fun show(start: Int) = show { stateOf(1, 2, 3, 4, 5).copy(start = start) }
+
+    private fun choose(what: String) {
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText(what).performClick()
     }
 
     private fun swipeOn() = compose.onRoot().performTouchInput { swipeLeft() }
@@ -113,6 +145,49 @@ class PictureScreenTest {
         assertAsked(whole, "/2.jpg", "/3.jpg", "/4.jpg")
         gate("/4.jpg").complete(Unit)
         assertAsked(whole, "/2.jpg", "/3.jpg", "/4.jpg", "/5.jpg")
+    }
+
+    @Test
+    fun `the menu does what it says to the picture on show`() {
+        show(start = 0)
+        swipeOn()
+        compose.onNodeWithText("2 of 5").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Share").performClick()
+        for (what in listOf("Download", "Open in another app", "Rename", "Details", "Delete")) {
+            choose(what)
+        }
+
+        val done = listOf("share", "download", "open", "rename", "details", "delete")
+        assertEquals(done.map { "$it 2.jpg" }, asked)
+    }
+
+    @Test
+    fun `only a server's picture can be downloaded`() {
+        show { stateOf(1, 2).copy(onServer = false) }
+
+        compose.onNodeWithContentDescription("More options").performClick()
+
+        compose.onNodeWithText("Details").assertIsDisplayed()
+        compose.onNodeWithText("Download").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a picture that's deleted makes way for the next, and the last for the one before`() {
+        var state by mutableStateOf(stateOf(1, 2, 3).copy(start = 1))
+        show { state }
+
+        state = stateOf(1, 3).copy(start = 1)
+        compose.onNodeWithText("3.jpg").assertIsDisplayed()
+        compose.onNodeWithText("2 of 2").assertIsDisplayed()
+
+        state = stateOf(1).copy(start = 1)
+        compose.onNodeWithText("1.jpg").assertIsDisplayed()
+        compose.onNodeWithText("1 of 1").assertIsDisplayed()
+
+        // One that couldn't be deleted after all comes back beside it.
+        state = stateOf(1, 3).copy(start = 1)
+        compose.onNodeWithText("1 of 2").assertIsDisplayed()
     }
 
     @Test

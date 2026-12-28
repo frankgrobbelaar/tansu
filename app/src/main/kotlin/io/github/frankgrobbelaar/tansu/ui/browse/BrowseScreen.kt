@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +43,7 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.Sort
 import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.jobs.Clash
+import io.github.frankgrobbelaar.tansu.ui.NoticeEffect
 import io.github.frankgrobbelaar.tansu.ui.Outside
 import io.github.frankgrobbelaar.tansu.ui.fetch.FetchedEffect
 import io.github.frankgrobbelaar.tansu.ui.fetch.FetchingDialog
@@ -71,7 +71,6 @@ import io.github.frankgrobbelaar.tansu.ui.rememberNotificationAsk
 import io.github.frankgrobbelaar.tansu.ui.rememberOutside
 import io.github.frankgrobbelaar.tansu.ui.servers.LocalNetworkAccess
 import io.github.frankgrobbelaar.tansu.ui.servers.rememberLocalNetworkAccess
-import io.github.frankgrobbelaar.tansu.ui.text
 import io.github.frankgrobbelaar.tansu.ui.viewer.Viewer
 import io.github.frankgrobbelaar.tansu.ui.viewer.Viewing
 import io.github.frankgrobbelaar.tansu.ui.viewer.viewingOf
@@ -118,8 +117,8 @@ fun BrowseRoute(
         onClearSelection = viewModel::clearSelection,
         onEndSearch = { viewModel.search(null) },
         onAnnounce = viewModel::addedShown,
-        onClearNotice = viewModel::noticeShown,
     )
+    NoticeEffect(state.notice, snackbar, onShow = viewModel::noticeShown)
     ShowRequestedFolder(onShow = viewModel::showFolder)
     LaunchedEffect(state.selecting) {
         // Listed again behind the question, the folder may hold none of what was to be deleted.
@@ -317,14 +316,10 @@ private fun BrowseEffects(
     onClearSelection: () -> Unit,
     onEndSearch: () -> Unit,
     onAnnounce: () -> Unit,
-    onClearNotice: () -> Unit,
 ) {
-    val resources = LocalResources.current
     val added = state.added?.let { stringResource(R.string.server_added, it) }
-    val notice = state.notice?.let { it.text(resources) }
     val resume by rememberUpdatedState(onResume)
     val announce by rememberUpdatedState(onAnnounce)
-    val clearNotice by rememberUpdatedState(onClearNotice)
     // Coming back to tansu lists the folder again: access may have changed, or the files.
     LifecycleResumeEffect(Unit) {
         resume()
@@ -339,12 +334,6 @@ private fun BrowseEffects(
         if (added != null) {
             snackbar.showSnackbar(added)
             announce()
-        }
-    }
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            snackbar.showSnackbar(notice)
-            clearNotice()
         }
     }
 }

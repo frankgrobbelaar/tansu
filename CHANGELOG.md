@@ -5,6 +5,9 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+- A picture on show can be shared, with the button at its top, and renamed, deleted, looked up or
+  opened in another app from the menu beside that. One on a server can be downloaded there too, into
+  the phone's Download folder.
 - Settings shows the first few changes of a new version, with the rest a tap away, so Download and
   install is in sight without scrolling.
 - Pictures, videos and music copied, moved or saved onto the phone show in Gallery and other apps at

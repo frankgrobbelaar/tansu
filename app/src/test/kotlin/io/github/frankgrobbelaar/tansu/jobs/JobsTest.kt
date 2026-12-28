@@ -265,6 +265,32 @@ class JobsTest : JobsFixture() {
     }
 
     @Test
+    fun `the last job to finish is there to be said, once`() = runTest {
+        val jobs = jobs()
+        val picture = entry(phone, "/DCIM/Camera/IMG_1.jpg")
+
+        val copied = jobs.copy(listOf(picture), camera, photos, emptyMap())
+        advanceUntilIdle()
+        val first = jobs.finished.value
+        assertEquals(jobs.job(copied), first)
+
+        // One cancelled isn't said, as whoever cancelled it knows; and a later one stands.
+        phone.gates["/DCIM/Camera/IMG_1.jpg"] = CompletableDeferred()
+        val cancelled = jobs.copy(listOf(picture), camera, photos, emptyMap())
+        runCurrent()
+        jobs.cancel(cancelled)
+        advanceUntilIdle()
+        assertEquals(first, jobs.finished.value)
+        val deleted = jobs.delete(listOf(picture), camera)
+        advanceUntilIdle()
+        jobs.finishedSaid(checkNotNull(first))
+        assertEquals(deleted, jobs.finished.value?.id)
+
+        jobs.finishedSaid(checkNotNull(jobs.finished.value))
+        assertNull(jobs.finished.value)
+    }
+
+    @Test
     fun `free names count up before the extension`() {
         assertEquals("IMG (1).jpg", freeName("IMG.jpg", isFolder = false, taken = setOf("IMG.jpg")))
         assertEquals(

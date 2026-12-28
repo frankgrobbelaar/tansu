@@ -18,6 +18,8 @@
     <string name="action_rename">Rename</string>
     <string name="action_details">Details</string>
     <string name="action_open_outside">Open in another app</string>
+    <string name="action_download">Download</string>
+    <string name="saved_to">Saved to %1$s</string>
     <string name="new_folder">New folder</string>
 
     <plurals name="held_copy">

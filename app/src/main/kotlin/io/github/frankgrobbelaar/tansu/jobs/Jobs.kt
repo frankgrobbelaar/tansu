@@ -54,6 +54,16 @@ class Jobs(
     /** Every job since the app started, and those it brought back, oldest first. */
     val all: StateFlow<List<Job>> = jobs.asStateFlow()
 
+    private val unsaid = MutableStateFlow<Job?>(null)
+
+    /** The last job to finish, until a screen has said so: once, whichever of them is in front. */
+    val finished: StateFlow<Job?> = unsaid.asStateFlow()
+
+    /** A screen has said that [job] finished. */
+    fun finishedSaid(job: Job) {
+        unsaid.compareAndSet(job, null)
+    }
+
     init {
         jobs.value = broughtBack()
         ids.set(jobs.value.maxOfOrNull { it.id } ?: 0)
@@ -254,13 +264,16 @@ class Jobs(
             journal.begin(job)
             work.await()
             journal.end(job.id)
+            unsaid.value = run.job
         } catch (e: ConnectionLost) {
             paused(run.job.copy(status = Job.Status.Paused(lost = e.name)))
         } catch (e: FileSystemException) {
             // The run puts what goes wrong against each file; anything else ends the job, saying
             // so.
             journal.end(job.id)
-            put(run.job.ended(clock(), reasonOf(e)))
+            val ended = run.job.ended(clock(), reasonOf(e))
+            put(ended)
+            unsaid.value = ended
         } catch (_: CancellationException) {
             settle(run, target, stops.remove(job.id))
             // The engine itself is shutting down: let it.

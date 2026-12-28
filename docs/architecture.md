@@ -378,6 +378,13 @@ on either side come down too, so a swipe finds them there. Swiped past before it
 stops coming down, so the one on show has at most half a megabyte of it to wait for. One that
 couldn't be had ahead of time is tried again when it's swiped to.
 
+Its menu does for the picture on show what Browse does for a file picked there, with the same parts:
+jobs to delete and to download, which is a copy into the phone's Download folder; `Fetches` for a
+server's picture to share or open in another app; and the dialogs in `ui/kit`. A deleted picture
+makes way for the next one at once, before its job has got to it, and comes back if it couldn't be
+deleted or that was cancelled. How a job ended is said once, by whichever screen is in front:
+`Jobs.finished` has the last one until a screen has said it.
+
 Grid tiles show thumbnails through the same Coil loader, with a fetcher of their own
 (`DrawerThumbnail`). A JPEG's thumbnail is the one the
 camera put in its EXIF data, if it's big enough for a tile (a shorter side of 288 pixels or more;

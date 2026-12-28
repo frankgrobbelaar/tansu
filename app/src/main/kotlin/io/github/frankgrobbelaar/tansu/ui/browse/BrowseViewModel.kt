@@ -37,6 +37,7 @@ import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.jobs.reasonOf
 import io.github.frankgrobbelaar.tansu.servers.SavedServers
 import io.github.frankgrobbelaar.tansu.ui.Notice
+import io.github.frankgrobbelaar.tansu.ui.Notices
 import io.github.frankgrobbelaar.tansu.ui.fetch.FetchState
 import io.github.frankgrobbelaar.tansu.ui.fetch.Fetched
 import io.github.frankgrobbelaar.tansu.ui.fetch.Fetches
@@ -206,8 +207,8 @@ class BrowseViewModel(
     private val troubled = MutableStateFlow(emptySet<String>())
     private val added = MutableStateFlow<String?>(null)
     private val picked = MutableStateFlow(emptySet<String>())
-    private val notice = MutableStateFlow<Notice?>(null)
-    private val fetches = Fetches(fetcher, viewModelScope) { notice.value = it }
+    private val notices = Notices(jobs)
+    private val fetches = Fetches(fetcher, viewModelScope, notices::refuse)
     /** What the folder is searched for: one source for the search bar and the listing, kept. */
     private val search = savedState.getMutableStateFlow<String?>(SEARCH, null)
     private var loading: kotlinx.coroutines.Job? = null
@@ -285,7 +286,7 @@ class BrowseViewModel(
 
     /** Selection, the clipboard, the job under way, fetches, and anything to say. */
     private val tools =
-        combine(picked, clipboard.contents, jobs.all, notice, fetches.state) {
+        combine(picked, clipboard.contents, jobs.all, notices.next, fetches.state) {
             picked,
             held,
             all,
@@ -517,9 +518,7 @@ class BrowseViewModel(
         change { files -> files.createFolder(join(here.value.path, name)) }
     }
 
-    fun noticeShown() {
-        notice.value = null
-    }
+    fun noticeShown(notice: Notice) = notices.said(notice)
 
     /** Fetches files from this drawer's server to the phone, to open or share them. */
     fun fetch(entries: List<Entry>, purpose: Purpose) {
@@ -536,7 +535,7 @@ class BrowseViewModel(
             try {
                 block(here.value.drawer.fileSystem)
             } catch (e: FileSystemException) {
-                notice.value = Notice.Refused(reasonOf(e), here.value.drawer.name)
+                notices.refuse(Notice.Refused(reasonOf(e), here.value.drawer.name))
             }
             load(here.value, fresh = false)
         }
@@ -547,14 +546,13 @@ class BrowseViewModel(
         return Where(here.drawer.id, here.path, here.drawer.name, labelOf(crumbsOf(here)))
     }
 
-    /** Lists the folder again when a job that touched this drawer ends, and says how it went. */
+    /** Lists the folder again when a job that touched this drawer ends. */
     private suspend fun watchJobs() {
         var ended = jobs.all.value.filterNot { it.active }.map { it.id }.toSet()
         jobs.all.collect { all ->
             val newlyEnded = all.filter { !it.active && it.id !in ended }
             ended = ended + newlyEnded.map { it.id }
             newlyEnded.lastOrNull()?.let { job ->
-                if (job.status == Job.Status.Done) notice.value = Notice.JobEnded(job)
                 val drawer = here.value.drawer.id
                 if (job.from.drawerId == drawer || job.to?.drawerId == drawer) catchUp()
             }

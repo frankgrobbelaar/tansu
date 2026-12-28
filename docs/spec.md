@@ -56,6 +56,9 @@ A host is a tailnet name, a local name or an IP. Tailscale runs on its own; tans
 - Pictures, videos and PDFs open in tansu. A video on a server streams without downloading first.
 - A picture on a server shows its thumbnail at once, until the picture itself is in. The ones on
   either side come down ahead, so a swipe finds them there.
+- The picture on show can be shared, and its menu has the rest: open in another app, rename, details
+  and delete, which goes on to the next one. One on a server can be downloaded too, into the phone's
+  Download folder.
 - Anything else opens in another app. Server files are fetched first, with progress, and kept for
   the next time: tansu asks the server only whether they've changed.
 
