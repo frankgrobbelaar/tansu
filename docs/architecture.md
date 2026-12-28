@@ -76,6 +76,12 @@ connection only with an I/O failure or a timeout behind it, as when smbj wraps a
 in its own; anything else is `Unexpected`, which isn't tried again, and which the form and Browse
 show with what it was.
 
+An SMB folder is asked for each time it's listed. smbj's own `list` (from 0.15.0) keeps what it was
+told and says it again without asking, for as long as the server lets it: an SMB 3 directory lease,
+which Samba gives from 4.22 on. But Samba can't tell a client of a change made behind it, as by a
+program on the NAS itself, so a refresh could go on showing old names, sizes and dates; and smbj can
+miss what it is told. So tansu opens the folder itself, without a lease, and lists that.
+
 SMB reads ask for 256 KiB at a time, so a server across Tailscale isn't a round trip per few
 kilobytes. smbj's own stream would ask for the next piece early, but it takes a read the server
 turns down for the end of the file, so tansu reads with its own.

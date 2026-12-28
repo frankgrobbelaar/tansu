@@ -5,6 +5,10 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+- A folder on an SMB server shows what's there now each time it's listed. On a server with newer
+  software (Samba 4.22 and on), tansu could go on showing old names, sizes and dates, even when
+  pulled down to refresh.
+
 ## 0.5.1 - 2026-12-14
 
 Deleting on Samba no longer follows a link back up; servers say why they can't connect, SFTP

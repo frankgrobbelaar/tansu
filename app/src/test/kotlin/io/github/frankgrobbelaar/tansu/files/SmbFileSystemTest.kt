@@ -1,5 +1,6 @@
 package io.github.frankgrobbelaar.tansu.files
 
+import com.hierynomus.smbj.SMBClient
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
@@ -58,12 +59,34 @@ class SmbFileSystemTest {
         smb().use { files ->
             val entries = runBlocking { files.list("/") }.associateBy { it.name }
 
-            // The image may keep files of its own in the share; ours must be there.
+            // Other tests leave files of theirs in the share; these must be there.
             assertTrue(entries.keys.containsAll(setOf("hello.txt", "Films")))
             assertEquals(5L, entries.getValue("hello.txt").size)
             assertEquals("/Films", entries.getValue("Films").path)
             assertTrue(entries.getValue("Films").isFolder)
             assertEquals(1, runBlocking { files.list("/Films") }.size)
+        }
+    }
+
+    @Test
+    fun `a folder listed again shows what the server itself put there meanwhile`() {
+        // Samba lets a client keep a folder's listing until it says it changed, and can't say so
+        // for a change made behind it. This only tests something while it does let it.
+        val offered =
+            SMBClient().use { client ->
+                client
+                    .connect(samba.host, samba.getMappedPort(SMB_PORT))
+                    .connectionContext
+                    .supportsDirectoryLeasing()
+            }
+        assertTrue("Samba no longer lets a listing be kept", offered)
+        smb().use { files ->
+            val before = runBlocking { files.list("/Inbox") }.map { it.name }
+            samba.execInContainer("touch", "/media/Inbox/new.txt")
+            val after = runBlocking { files.list("/Inbox") }.map { it.name }
+
+            assertEquals(listOf("old.txt"), before)
+            assertEquals(setOf("old.txt", "new.txt"), after.toSet())
         }
     }
 
@@ -202,6 +225,21 @@ class SmbFileSystemTest {
         private const val BIG = 700 * 1024
         private const val PART = 300 * 1024L
         private const val PRIME = 251
+
+        /** A user, and a share it can write to: the files copied in are root's. */
+        private val CONFIG =
+            """
+            auth:
+              - {user: sam, group: sam, uid: 1000, gid: 1000, password: oak}
+            share:
+              - name: Media
+                path: /media
+                readonly: no
+                guestok: no
+                validusers: sam
+                options: ["force user = root"]
+            """
+                .trimIndent()
         private lateinit var samba: GenericContainer<*>
 
         @BeforeClass
@@ -212,11 +250,12 @@ class SmbFileSystemTest {
                 DockerClientFactory.instance().isDockerAvailable,
             )
             samba =
-                GenericContainer(DockerImageName.parse("dperson/samba:latest"))
+                GenericContainer(DockerImageName.parse("crazymax/samba:4.23.15"))
                     .withExposedPorts(SMB_PORT)
-                    .withCommand("-u", "sam;oak", "-s", "Media;/media;yes;no;no;sam", "-p")
+                    .withCopyToContainer(Transferable.of(CONFIG), "/data/config.yml")
                     .withCopyToContainer(Transferable.of("hello"), "/media/hello.txt")
                     .withCopyToContainer(Transferable.of("film"), "/media/Films/a.mkv")
+                    .withCopyToContainer(Transferable.of("old"), "/media/Inbox/old.txt")
                     .waitingFor(Wait.forListeningPort())
             samba.start()
             // A link back up to the folder it's in, which Samba follows, as it does by default.

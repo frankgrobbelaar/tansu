@@ -4,6 +4,7 @@ import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMB2CreateOptions
 import com.hierynomus.mssmb2.SMB2ImpersonationLevel
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
@@ -16,6 +17,7 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.SMB2GuestSigningRequiredException
 import com.hierynomus.smbj.session.Session as SmbSession
+import com.hierynomus.smbj.share.Directory
 import com.hierynomus.smbj.share.DiskShare
 import com.hierynomus.smbj.share.File
 import com.hierynomus.smbj.share.NamedPipe
@@ -63,7 +65,7 @@ class SmbFileSystem(
     override suspend fun list(path: String): List<Entry> =
         onShare(path) { share ->
             share
-                .list(smbPath(path))
+                .listNow(smbPath(path))
                 .filter { it.fileName != "." && it.fileName != ".." }
                 .map { entryOf(path, it) }
         }
@@ -362,6 +364,36 @@ class SmbFileSystem(
 
         /** smbj wants share-relative paths with backslashes. */
         fun smbPath(path: String) = path.trim('/').replace('/', '\\')
+    }
+}
+
+/**
+ * What's in the folder at [path] now. smbj's own `list` keeps what it was told and says it again
+ * without asking, for as long as the server lets it (an SMB 3 directory lease, which Samba gives
+ * from 4.22 on). But Samba can't tell it of a change made other than through Samba, as by a program
+ * on the NAS itself, and smbj can miss what it is told (its issue 914). So the folder is opened
+ * without a lease, and asked each time. Nor is the server's answer to closing it waited for:
+ * there's nothing in it to know.
+ */
+private fun DiskShare.listNow(path: String): List<FileIdBothDirectoryInformation> {
+    val folder =
+        open(
+            path,
+            EnumSet.of(
+                AccessMask.FILE_LIST_DIRECTORY,
+                AccessMask.FILE_READ_ATTRIBUTES,
+                AccessMask.FILE_READ_EA,
+            ),
+            null,
+            SMB2ShareAccess.ALL,
+            SMB2CreateDisposition.FILE_OPEN,
+            EnumSet.of(SMB2CreateOptions.FILE_DIRECTORY_FILE),
+        )
+            as Directory
+    try {
+        return folder.list()
+    } finally {
+        folder.closeNoWait()
     }
 }
 
