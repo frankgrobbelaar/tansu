@@ -17,8 +17,9 @@ class SmbLinksTest {
 
     /**
      * A server that says where its [folders] are, and what they're in unless it's [vague]. As Samba
-     * 4.21 does, it opens what a link leads to, and names that by where it really is. It lists a
-     * name that Windows wouldn't take as another, and can't be asked for it by its own.
+     * 4.21 does, it [follows] a link to open what that leads to, and names what it opens by where
+     * that really is. It lists a name that Windows wouldn't take as another, and can't be asked for
+     * it by its own.
      */
     private class Server : FolderLookup {
         /** The folders really there, by their paths. */
@@ -42,6 +43,9 @@ class SmbLinksTest {
         /** The `..` it gives for any folder, if it isn't the one that's in. */
         var vague: FolderMark? = null
 
+        /** Whether it opens what a link leads to, or the link itself, as Samba does before 4.20. */
+        var follows = true
+
         /** Where the paths it has for things start from, if not from the share's top. */
         var top = ""
 
@@ -56,7 +60,7 @@ class SmbLinksTest {
 
         override fun named(path: String): String? {
             asked += path
-            return real(path)?.takeIf { it in folders }?.let { top + it }
+            return if (real(path) in folders) opened(path) else null
         }
 
         override fun listed(path: String): FolderListing? {
@@ -80,7 +84,10 @@ class SmbLinksTest {
         }
 
         /** The path it has for what it opens at [path]. */
-        fun opened(path: String) = top + checkNotNull(real(path)) { "Nothing at $path" }
+        fun opened(path: String): String {
+            val at = if (follows) real(path) else found(path)
+            return top + checkNotNull(at) { "Nothing at $path" }
+        }
 
         /** [path] as it's listed, and can be asked for. */
         fun shownAt(path: String) =
@@ -97,18 +104,17 @@ class SmbLinksTest {
         private fun shown(name: String) =
             if (':' in name || name.endsWith('.')) "${name.hashCode().toUInt()}~X" else name
 
+        /** What's at [path] through every link on the way, and what it leads to if it's one. */
+        private fun real(path: String): String? = found(path)?.let { links[it] ?: it }
+
         /** What's at [path] through every link on the way, in small letters or capitals. */
-        private fun real(path: String): String? =
-            path
-                .split('/')
-                .filter { it.isNotEmpty() }
-                .fold<String, String?>("/") { at, name ->
-                    val there = at?.let { inside(it) }.orEmpty()
-                    val found =
-                        there.find { shown(nameOf(it)) == name }
-                            ?: there.find { shown(nameOf(it)).equals(name, ignoreCase = true) }
-                    links[found] ?: found
-                }
+        private fun found(path: String): String? {
+            if (path == "/") return path
+            val name = nameOf(path)
+            val there = real(parentOf(path))?.let(::inside).orEmpty()
+            return there.find { shown(nameOf(it)) == name }
+                ?: there.find { shown(nameOf(it)).equals(name, ignoreCase = true) }
+        }
     }
 
     /** Lists the folder at [path], as the server does. */
@@ -163,10 +169,14 @@ class SmbLinksTest {
     }
 
     @Test
-    fun `a folder with two ids is known by its dates`() {
+    fun `folders with the same dates, as out of one archive, are told apart by their ids`() {
+        server.folders["/Films/New"] = mark(5)
+        server.folders.replaceAll { _, folder -> mark(folder.id, date = 0) }
+        server.links["/Shelf/new"] = "/Films/New"
         browse()
 
-        assertFalse(listed("/Shelf/A", own = mark(4), above = mark(33, date = 3)))
+        assertFalse(listed("/Shelf/A"))
+        assertTrue(listed("/Shelf/new"))
     }
 
     @Test
@@ -299,6 +309,16 @@ class SmbLinksTest {
 
         assertFalse(wentThrough("/Shelf/films/a.mkv"))
         assertTrue(wentThrough("/Shelf/films/c.mkv"))
+    }
+
+    @Test
+    fun `what's in there is no link either where a link opens under its own name`() {
+        server.follows = false
+        server.files["/Films/a.mkv"] = 11
+        server.links["/Shelf/films"] = "/Films"
+
+        assertFalse(wentThrough("/Shelf/films"))
+        assertFalse(wentThrough("/Shelf/films/a.mkv"))
     }
 
     @Test

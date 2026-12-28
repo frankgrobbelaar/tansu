@@ -145,7 +145,8 @@ and with one in each, as the first may all be links. A link to a folder right be
 told that way: the two list as one folder under two names, with the same id and dates, so both are
 marked (`Entry.hasTwin`), and nothing says which of them is the link. Samba 4.11 to 4.16 can make a
 folder's id out of a date, which folders made at once then share. Such an id is below zero, and
-counts only along with when the folder was last written to.
+counts only along with when the folder was last written to. Dates alone never say that two folders
+are one: folders copied along with theirs, or out of one archive, have the same.
 
 Deleting and renaming are for the link itself, never for what it leads to. On SMB that takes some
 care (`SmbFileSystem.onItself`), as servers go about a link in four ways:
@@ -155,7 +156,9 @@ care (`SmbFileSystem.onItself`), as servers go about a link in four ways:
   they have for what they opened: if that's in another folder than the link, or is something else
   beside it, the link is left as it is (`FileSystemException.Link`). A name that Windows wouldn't
   take, such as one with a colon, is listed as another, so a different name alone doesn't make it a
-  link. Then the folder is listed, to see whether anything else there is the same file.
+  link. Then the folder is listed, to see whether anything else there is the same file. Folders are
+  compared by their ids as well as their paths, as Samba 4.17 to 4.19 has a link to a folder by its
+  own path, but the files in that folder by where they really are.
 - Samba before 4.20 goes by the name it's given, so the link goes. If it leads to a folder, though,
   Samba won't delete it unless that folder is empty.
 - With `wide links` on, so links may lead out of the share, any Samba goes by the name, and won't

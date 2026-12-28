@@ -75,8 +75,9 @@ picture given a deleted one's name went out of sight, and that turning the phone
 dialog. Another look at the links found that Samba 4.20 and 4.21 still went through one to something
 whose name Windows wouldn't take, or that differs from it only in capital letters, that folders made
 at once can have one id on Samba 4.11 to 4.16, and that a move put a folder and a link to it beside
-it both under whichever came first. With smaller things, each is fixed and tested, the links against
-four versions of Samba.
+it both under whichever came first; and the tests on real servers, that two folders with the same
+date passed for one. With smaller things, each is fixed and tested, the links against four versions
+of Samba.
 
 ## Left for later
 

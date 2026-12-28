@@ -9,15 +9,17 @@ import kotlin.time.TimeSource
  * and last [changed], to the tick.
  */
 internal data class FolderMark(val id: Long, val written: Long, val changed: Long) {
-    /** Some versions of Samba make an id out of a date, so folders made at once can share it. */
-    private val idIsDate = id < 0
+    /**
+     * The folder's [Entry.id]. Samba 4.11 to 4.16 can make an id out of a date, below zero then, so
+     * folders made at once share it, and it takes when they were written to as well.
+     */
+    val entryId = if (id < 0) "$id $written" else "$id"
 
-    /** The folder's [Entry.id]. */
-    val entryId = if (idIsDate) "$id $written" else "$id"
-
-    /** Whether it's the very folder [other] is. Some versions of Samba can give one two ids. */
-    fun isOf(other: FolderMark) =
-        (id == other.id && !idIsDate) || (written == other.written && changed == other.changed)
+    /**
+     * Whether it's the very folder [other] is. Dates never say so by themselves: folders copied
+     * along with theirs, or out of one archive, have the same.
+     */
+    fun isOf(other: FolderMark) = entryId == other.entryId
 
     companion object {
         /** All ones: the file id that isn't one. */
@@ -80,15 +82,15 @@ internal class SmbLinks(private val time: TimeSource = TimeSource.Monotonic) {
     /** The folder last looked into for what the server opened there. */
     @Volatile private var looked: Looked? = null
 
-    /** The folder at [path], which the server has as [named], and all that was [inside] it. */
+    /** The folder at [path], which the server has as [named], and what it [listed]. */
     private class Looked(
         val path: String,
         val named: String,
-        val inside: List<Listed>,
+        val listed: FolderListing,
         val at: TimeMark,
     ) {
-        /** What's listed there by just this [name]. */
-        fun entry(name: String): Listed? = inside.find { it.name == name }
+        /** What's there by just this [name]. */
+        fun entry(name: String): Listed? = listed.inside.find { it.name == name }
     }
 
     /** The folder at [path] is [mark]. */
@@ -126,15 +128,25 @@ internal class SmbLinks(private val time: TimeSource = TimeSource.Monotonic) {
         val folder = lookInto(parentOf(path), asked, server) ?: return true
         val itself = folder.entry(asked)
         return when {
-            folder.named != parentOf(named) -> true
+            !isTheOneAt(parentOf(named), folder, server) -> true
             opened == asked -> false
             // Nothing there has just that name, so what's opened has it in other letters, small or
             // capital.
             itself == null -> !opened.equals(asked, ignoreCase = true)
             // Something else there is what was opened: by its name, or as the very same thing.
-            else -> folder.inside.any { it !== itself && (it.name == opened || it.id == itself.id) }
+            else ->
+                folder.listed.inside.any {
+                    it !== itself && (it.name == opened || it.id == itself.id)
+                }
         }
     }
+
+    /**
+     * Whether the [folder] looked into is the one the server has at [path]. Samba 4.17 to 4.19 has
+     * a link by the link's own name, but what's in the folder it leads to by where that really is.
+     */
+    private fun isTheOneAt(path: String, folder: Looked, server: FolderLookup): Boolean =
+        folder.named == path || folder.listed.own?.let { server.at(path)?.isOf(it) } == true
 
     /**
      * The folder at [path], looked into for [name]: as it was a moment ago, if that was there, as
@@ -147,16 +159,17 @@ internal class SmbLinks(private val time: TimeSource = TimeSource.Monotonic) {
 
     private fun lookInto(path: String, server: FolderLookup): Looked? {
         val named = server.named(path) ?: return null
-        val inside = server.listed(path)?.inside ?: return null
-        return Looked(path, named, inside, time.markNow())
+        val listed = server.listed(path) ?: return null
+        return Looked(path, named, listed, time.markNow())
     }
 
     /** Whether the folder at [path] is [mark], or can't be told not to be. */
     private fun isAt(path: String, mark: FolderMark, server: FolderLookup): Boolean {
         // Another may have come there since it was met.
         val there = metAt(path)?.takeIf { it.isOf(mark) } ?: askFor(path, server) ?: return true
-        if (there.id == mark.id) tells = true
-        return there.isOf(mark)
+        val same = there.isOf(mark)
+        if (same) tells = true
+        return same
     }
 
     /**

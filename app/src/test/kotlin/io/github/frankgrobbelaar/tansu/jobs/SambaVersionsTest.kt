@@ -47,7 +47,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
         samba.run(
             "rm -rf Kept Links Backups Made && mkdir -p Kept/full Kept/empty Links && " +
                 "printf film > Kept/full/a.mkv && printf note > Kept/note.txt && " +
-                "(cd Links && ln -s ../Kept/full ../Kept/empty ../Kept/note.txt .) && $OWNED"
+                "(cd Links && ln -s ../Kept/full ../Kept/empty ../Kept/note.txt .) && $SETTLED"
         )
     }
 
@@ -90,7 +90,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
             "mkdir 'Kept/c: d' Links/R.E.M. && printf film > 'Kept/c: d/b.mkv' && " +
                 "printf song > Links/R.E.M./c.mp3 && printf text > Links/readme && cd Links && " +
                 "ln -s '../Kept/c: d/b.mkv' film && ln -s R.E.M. band && ln -s readme README && " +
-                OWNED
+                SETTLED
         )
         val names = listOf("film", "band", "README")
         val real = "find Kept Links -type f | sort"
@@ -139,7 +139,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
     fun `what isn't a link goes whatever its name`() {
         // Samba lists what Windows couldn't take under names of its own.
         val names = "'a: b.txt' 'dot.' 'ends in a space ' 'ü.txt' 'A Long Name.TXT'"
-        samba.run("mkdir Kept/odd && cd Kept/odd && touch $names && mkdir 'c: d' && $OWNED")
+        samba.run("mkdir Kept/odd && cd Kept/odd && touch $names && mkdir 'c: d' && $SETTLED")
         val odd = runBlocking { files.list("/Kept/odd") }
         val renamed = odd.associate { it.name to tried { files.rename(it.path, "${it.path} 2") } }
         val left = runBlocking { files.list("/Kept/odd") }
@@ -164,7 +164,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
 
     @Test
     fun `a folder is deleted without what the links in it lead to`() {
-        samba.run("mkdir Links/in && touch Links/in/b.jpg && ln -s .. Links/in/up && $OWNED")
+        samba.run("mkdir Links/in && touch Links/in/b.jpg && ln -s .. Links/in/up && $SETTLED")
         val expected =
             when {
                 takesLinks -> emptySet()
@@ -204,7 +204,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
     @Test
     fun `a link to the folder beside it doesn't empty that, whichever is picked`() {
         samba.run("mkdir -p Backups/2026 && touch Backups/2026/b && ln -s 2026 Backups/latest")
-        samba.run(OWNED)
+        samba.run(SETTLED)
         val backup = setOf("Backups", "Backups/2026", "Backups/2026/b")
 
         val moved = ran { move(listOf(picked(LATEST)), at(LATEST), download, emptyMap()) }
@@ -223,7 +223,7 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
     @Test
     fun `a folder and the link to it beside it stay behind as what they're in is moved`() {
         samba.run("mkdir -p Backups/2026 && touch Backups/a Backups/2026/b")
-        samba.run("ln -s 2026 Backups/latest && $OWNED")
+        samba.run("ln -s 2026 Backups/latest && $SETTLED")
         val stayed = ran { move(listOf(picked("/Backups")), at("/Backups"), download, emptyMap()) }
 
         val both = setOf("/Backups/2026", LATEST)
@@ -295,6 +295,12 @@ class SambaVersionsTest(private val version: String, private val wideLinks: Bool
 
         /** Has all of it be sam's, links too. */
         private const val OWNED = "chown -hR sam:sam /media"
+
+        /**
+         * That, all with one date too, as what's out of one archive has: it tells nothing apart.
+         */
+        private const val SETTLED =
+            "find /media ! -type l -exec touch -d '2026-01-01 00:00' {} + && $OWNED"
         private const val LATEST = "/Backups/latest"
         private val LINKS = listOf("empty", "full", "note.txt")
         private val KEPT =
