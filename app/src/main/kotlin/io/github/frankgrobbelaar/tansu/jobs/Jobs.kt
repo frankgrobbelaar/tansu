@@ -60,11 +60,27 @@ class Jobs(
         }
     }
 
-    fun copy(picks: List<Entry>, from: Where, to: Where, clashes: Map<String, Clash>): Long =
-        add(Job(ids.incrementAndGet(), Job.Kind.Copy, picks, from, to, clashes, token = token()))
+    fun copy(
+        picks: List<Entry>,
+        from: Where,
+        to: Where,
+        clashes: Map<String, Clash>,
+        shown: Map<String, Stamp> = emptyMap(),
+    ): Long {
+        val id = ids.incrementAndGet()
+        return add(Job(id, Job.Kind.Copy, picks, from, to, clashes, shown, token = token()))
+    }
 
-    fun move(picks: List<Entry>, from: Where, to: Where, clashes: Map<String, Clash>): Long =
-        add(Job(ids.incrementAndGet(), Job.Kind.Move, picks, from, to, clashes, token = token()))
+    fun move(
+        picks: List<Entry>,
+        from: Where,
+        to: Where,
+        clashes: Map<String, Clash>,
+        shown: Map<String, Stamp> = emptyMap(),
+    ): Long {
+        val id = ids.incrementAndGet()
+        return add(Job(id, Job.Kind.Move, picks, from, to, clashes, shown, token = token()))
+    }
 
     /**
      * Copies files from outside the drawers, such as files shared with tansu, read from [files].

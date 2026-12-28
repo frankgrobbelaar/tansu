@@ -43,7 +43,11 @@ A host is a tailnet name, a local name or an IP. Tailscale runs on its own; tans
 
 - Folders first, then files. Sort by name, date, size or type; list or grid; hidden files off by
   default.
-- Back goes up one folder; tapping the path jumps to any parent.
+- A folder's row says how much it holds and when anything in it last changed, in the folders inside
+  it too, as far down as tansu has looked: in a very big one it looks where things changed last.
+- A folder opened before shows at once as it was, while tansu lists it again. Those in sight are
+  looked into ahead, so they open at once too.
+- Back goes up one folder, to where it was scrolled; tapping the path jumps to any parent.
 - Search filters the current folder by name.
 - Pull to refresh. Each drawer remembers its last folder, and tansu reopens where you left off.
 
@@ -60,7 +64,7 @@ A host is a tailnet name, a local name or an IP. Tailscale runs on its own; tans
 3. Go to any folder in any drawer and tap Paste here. The job starts in the background.
 
 - Name clashes show both files and ask Keep both (the safe default), Replace or Skip, with "Do this
-  for the rest".
+  for the rest". Replace only ever replaces the file shown: if it has changed since, both are kept.
 - Cut within one drawer is a rename, done at once. Across drawers it copies, checks the size, then
   deletes the original.
 - What's copied or moved keeps its date: when it last changed, not when it was put there.

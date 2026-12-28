@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * One place files live: the phone, an SMB share or an SFTP server. Screens and jobs only ever see
@@ -86,7 +87,10 @@ data class Entry(
     val isFolder: Boolean,
     /** Bytes for a file; 0 for a folder. */
     val size: Long,
-    /** When it last changed, in milliseconds since the epoch. */
+    /**
+     * When it last changed, in milliseconds since the epoch. For a folder, that's only when
+     * something was last put straight into it, taken out or renamed.
+     */
     val modified: Long,
     /** How many things a folder holds, when that's cheap to know. */
     val childCount: Int? = null,
@@ -98,9 +102,22 @@ data class Entry(
      * same id is a link back up to it.
      */
     val id: String? = null,
+    /**
+     * When anything in a folder last changed, however deep, as far as tansu has looked
+     * ([RememberingFileSystem]); null until it has.
+     */
+    @Transient val newest: Long? = null,
 ) {
     val isHidden: Boolean
         get() = isHiddenName(name)
+
+    /** A folder with files of its own, rather than a link to one elsewhere. */
+    val isOwnFolder: Boolean
+        get() = isFolder && !isLink
+
+    /** When it last changed as a person means it: a folder does as anything in it does. */
+    val changed: Long?
+        get() = if (isOwnFolder) newest else modified
 }
 
 /** Names starting with a dot are hidden, as on Linux and Android. */

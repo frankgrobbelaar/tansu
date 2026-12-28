@@ -14,6 +14,7 @@ import io.github.frankgrobbelaar.tansu.files.Drawers
 import io.github.frankgrobbelaar.tansu.files.Fetcher
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.LocalFileSystem
+import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.SftpFileSystem
 import io.github.frankgrobbelaar.tansu.files.SmbFileSystem
 import io.github.frankgrobbelaar.tansu.jobs.Clipboard
@@ -83,10 +84,17 @@ class AppContainer(
             name = context.getString(R.string.drawer_phone),
             kind = Drawer.Kind.Phone,
             root = phoneRoot,
-            fileSystem = LocalFileSystem(),
+            fileSystem =
+                RememberingFileSystem(LocalFileSystem(), RememberingFileSystem.PHONE_REACH),
         )
 
-    val drawers = Drawers(phone, servers.all, { fileSystemFor(it, secrets) }, scope)
+    val drawers =
+        Drawers(
+            phone,
+            servers.all,
+            { RememberingFileSystem(fileSystemFor(it, secrets)) },
+            scope,
+        )
 
     val serverCheck: ServerCheck = LiveServerCheck(::fileSystemFor)
 

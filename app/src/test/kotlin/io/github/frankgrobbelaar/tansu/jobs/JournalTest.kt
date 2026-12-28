@@ -21,6 +21,7 @@ class JournalTest {
             from = Where("phone", "/DCIM", "Phone", "Phone › DCIM"),
             to = Where("nas", "/Photos", "NAS", "NAS › Photos"),
             clashes = mapOf("IMG_1.jpg" to Clash.Replace),
+            shown = mapOf("IMG_1.jpg" to Stamp(5, 6)),
             token = "abcd1234",
         )
 
@@ -44,6 +45,7 @@ class JournalTest {
 
         assertEquals(job.picks, back.picks)
         assertEquals(job.clashes, back.clashes)
+        assertEquals(job.shown, back.shown)
         assertEquals(Placement("/Photos/IMG_1.jpg", replace = true), back.placed["/DCIM/IMG_1.jpg"])
         assertEquals(Stamp(3, 7), back.partialAs)
         assertEquals(setOf("/photos/img_1.jpg"), back.written)

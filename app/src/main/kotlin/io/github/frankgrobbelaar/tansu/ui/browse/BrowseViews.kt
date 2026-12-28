@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,8 @@ import coil3.compose.AsyncImage
 import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileKind
+import io.github.frankgrobbelaar.tansu.ui.kit.InSight
+import io.github.frankgrobbelaar.tansu.ui.kit.StaysPut
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
 import io.github.frankgrobbelaar.tansu.ui.kit.icon
 import io.github.frankgrobbelaar.tansu.ui.viewer.DrawerThumbnail
@@ -137,10 +140,14 @@ internal fun SearchNote(modifier: Modifier = Modifier) {
 internal fun EntryGrid(
     state: BrowseUiState,
     actions: BrowseActions,
+    grid: LazyGridState,
     modifier: Modifier = Modifier,
 ) {
+    InSight(grid, actions.onSee)
+    StaysPut(state.entries, grid)
     LazyVerticalGrid(
         columns = GridCells.Fixed(GRID_COLUMNS),
+        state = grid,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -157,7 +164,7 @@ internal fun EntryGrid(
                 modifier = Modifier.animateItem(),
             )
         }
-        if (!state.search.isNullOrEmpty()) {
+        if (state.onlyFound) {
             item(key = "search note", span = { GridItemSpan(maxLineSpan) }) { SearchNote() }
         }
     }

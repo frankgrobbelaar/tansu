@@ -43,7 +43,8 @@ class HumanTest {
 
     @Test
     fun `a folder's line counts what it holds, a file's gives its size and time`() {
-        val folder = Entry("2026", "/2026", true, 0, at("2026-11-12T08:00:00Z"), childCount = 128)
+        val looked = at("2026-11-12T08:00:00Z")
+        val folder = Entry("2026", "/2026", true, 0, 1, childCount = 128, newest = looked)
         val file = Entry("a.jpg", "/a.jpg", false, 4_200_000, at("2026-11-12T09:12:00Z"))
 
         assertEquals("128 items · Today", Human.meta(folder, now, zone, locale))
@@ -59,5 +60,15 @@ class HumanTest {
 
         assertEquals("4.2 MB", Human.meta(shared, now, zone, locale))
         assertEquals("4.2 MB", Human.meta(undated, now, zone, locale))
+    }
+
+    @Test
+    fun `a folder's own date isn't passed off as when anything in it last changed`() {
+        val folder = Entry("2026", "/2026", true, 0, at("2026-03-14T08:00:00Z"), childCount = 3)
+
+        assertEquals("3 items", Human.meta(folder, now, zone, locale))
+        assertEquals("", Human.meta(folder.copy(childCount = null), now, zone, locale))
+        // A link says when what it points to did: it isn't looked into.
+        assertEquals("3 items · 14 Mar", Human.meta(folder.copy(isLink = true), now, zone, locale))
     }
 }

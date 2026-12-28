@@ -4,6 +4,10 @@ import com.hierynomus.smbj.SMBClient
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
@@ -102,6 +106,28 @@ class SmbFileSystemTest {
                 assertEquals(1_700_000_000_123, files.list("/Dated").single().modified)
                 assertEquals(1_600_000_000_000, files.stat("/Dated")?.modified)
             }
+        }
+    }
+
+    @Test
+    fun `folders are looked into many at a time, over the one connection`() {
+        val made = "2024-03-01 10:00:00"
+        val script =
+            "for i in $(seq 40); do mkdir -p /media/Tree/${'$'}i/deep && cd /media/Tree/${'$'}i && " +
+                "touch -d '$made' deep/new.txt && touch -d '2020-01-01 10:00:00' deep .; done"
+        assertEquals(0, samba.execInContainer("sh", "-c", script).exitCode)
+        smb().use { smb ->
+            val files = RememberingFileSystem(smb)
+            val found = runBlocking {
+                val folders = files.list("/Tree")
+                files.lookAhead(flowOf(folders)).collect()
+                files.filledIn(folders)
+            }
+
+            assertEquals(40, found.size)
+            assertEquals(setOf(1), found.map { it.childCount }.toSet())
+            val changed = LocalDateTime.parse(made.replace(' ', 'T')).toInstant(ZoneOffset.UTC)
+            assertEquals(setOf(changed.toEpochMilli()), found.map { it.changed }.toSet())
         }
     }
 

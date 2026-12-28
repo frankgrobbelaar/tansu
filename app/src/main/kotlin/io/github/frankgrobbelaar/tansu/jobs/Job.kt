@@ -22,6 +22,8 @@ data class Job(
     val to: Where?,
     /** What to do about each picked name that's already in the target folder. */
     val clashes: Map<String, Clash> = emptyMap(),
+    /** The files there as they were shown to be settled, by the same names. */
+    val shown: Map<String, Stamp> = emptyMap(),
     @Transient val status: Status = Status.Queued,
     @Transient val progress: Progress = Progress(),
     @Transient val failures: List<Failure> = emptyList(),
@@ -118,7 +120,10 @@ data class Job(
 }
 
 /** A file's [size] and when it last [modified]: what tells a changed file apart. */
-@Serializable data class Stamp(val size: Long, val modified: Long)
+@Serializable
+data class Stamp(val size: Long, val modified: Long) {
+    constructor(file: Entry) : this(file.size, file.modified)
+}
 
 /**
  * Where something went: its [path], and whether it was to [replace] what was there, which was

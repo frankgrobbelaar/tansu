@@ -2,15 +2,11 @@ package io.github.frankgrobbelaar.tansu.ui.browse
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
-import io.github.frankgrobbelaar.tansu.MainDispatcherRule
-import io.github.frankgrobbelaar.tansu.MemoryStore
-import io.github.frankgrobbelaar.tansu.TansuSettings
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FakeFileSystem
 import io.github.frankgrobbelaar.tansu.files.FakeFileSystem.Companion.file
 import io.github.frankgrobbelaar.tansu.files.FakeFileSystem.Companion.folder
-import io.github.frankgrobbelaar.tansu.files.Fetcher
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.HostKey
@@ -18,21 +14,16 @@ import io.github.frankgrobbelaar.tansu.files.ListsShares
 import io.github.frankgrobbelaar.tansu.files.MemoryFileSystem
 import io.github.frankgrobbelaar.tansu.files.Sort
 import io.github.frankgrobbelaar.tansu.files.SortBy
-import io.github.frankgrobbelaar.tansu.jobs.Clipboard
 import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.jobs.JobRun
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.jobs.Where
-import io.github.frankgrobbelaar.tansu.servers.SavedServers
-import io.github.frankgrobbelaar.tansu.servers.Server
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -41,79 +32,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
-class BrowseViewModelTest {
-    @get:Rule val main = MainDispatcherRule()
-    @get:Rule val folder = TemporaryFolder()
-
-    private class FakeServers : SavedServers {
-        override val all = MutableStateFlow(emptyList<Server>())
-        override val added = MutableSharedFlow<Server>(extraBufferCapacity = 1)
-        val trusted = mutableMapOf<String, HostKey>()
-        val shares = mutableMapOf<String, String>()
-        val removed = mutableListOf<String>()
-
-        override suspend fun trustKey(serverId: String, key: HostKey) {
-            trusted[serverId] = key
-        }
-
-        override suspend fun useShare(serverId: String, share: String) {
-            shares[serverId] = share
-        }
-
-        override suspend fun remove(serverId: String) {
-            removed += serverId
-        }
-    }
-
-    private val root = "/storage/emulated/0"
-    private val download = "$root/Download"
-    private val files =
-        FakeFileSystem(
-            mapOf(
-                root to
-                    listOf(
-                        file(root, "notes.txt"),
-                        folder(root, "Pictures"),
-                        folder(root, "Download"),
-                        file(root, ".hidden"),
-                    ),
-                download to
-                    listOf(
-                        file(download, "b.pdf"),
-                        folder(download, "Receipts"),
-                        file(download, "a.pdf"),
-                    ),
-            )
-        )
-    private val nasFiles = FakeFileSystem(mapOf("/" to listOf(folder("", "Films"))))
-    private val phone = Drawer("phone", "Phone", Drawer.Kind.Phone, root, files)
-    private val nasServer = Server("nas", "NAS", Server.Kind.Smb, "nas", 445, share = "Media")
-    private val nas = Drawer("nas", "NAS", Drawer.Kind.Smb, "/", nasFiles, nasServer)
-    private val drawers = MutableStateFlow(listOf(phone))
-    private val servers = FakeServers()
-    private val settings = TansuSettings(MemoryStore())
-    private val jobs =
-        Jobs(drawers, CoroutineScope(SupervisorJob() + main.dispatcher), io = main.dispatcher)
-    private val clipboard = Clipboard()
-    private var granted = true
-
-    private fun viewModel(saved: SavedStateHandle = SavedStateHandle(), jobs: Jobs = this.jobs) =
-        BrowseViewModel(
-            drawers = drawers,
-            access = { granted },
-            servers = servers,
-            settings = settings,
-            jobs = jobs,
-            clipboard = clipboard,
-            fetcher = Fetcher(folder.root, io = main.dispatcher),
-            savedState = saved,
-            compute = main.dispatcher,
-        )
-
+class BrowseViewModelTest : BrowseFixture() {
     @Test
     fun `opens on the phone's top folder, folders first and hidden files left out`() = runTest {
         viewModel().state.test {
@@ -588,14 +509,14 @@ class BrowseViewModelTest {
         val browse = viewModel()
         browse.state.test {
             browse.toggle(file(root, "notes.txt"))
-            browse.copy()
+            browse.hold(cut = false)
             val holding = expectMostRecentItem()
             assertFalse(holding.selecting)
             assertEquals(listOf("notes.txt"), holding.held?.picks?.map { it.name })
 
             browse.open(folder(root, "Download"))
             val inDownload = expectMostRecentItem()
-            assertTrue(browse.clashes().isEmpty())
+            assertEquals(emptyList<Clashing>(), browse.clashes())
             browse.jumpTo(inDownload.crumbs.first())
             expectMostRecentItem()
             assertEquals(listOf("notes.txt"), browse.clashes().map { it.here.name })
@@ -607,7 +528,7 @@ class BrowseViewModelTest {
         val browse = viewModel()
         browse.state.test {
             browse.toggle(file(root, "notes.txt"))
-            browse.cut()
+            browse.hold(cut = true)
             browse.open(folder(root, "Download"))
             browse.paste(emptyMap())
 

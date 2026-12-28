@@ -185,8 +185,10 @@ internal class JobRun(
         for ((pick, steps) in plans) {
             steps.forEach { step -> perform(step, target, blocked) }
             // Whatever goes into a folder changes its date, so the folders this job made get their
-            // originals' now that everything's in them. One it merged into keeps its own.
+            // originals' now that everything's in them, the deepest first: none that has its own
+            // still holds one that says today. One it merged into keeps its own.
             steps
+                .asReversed()
                 .filter { it is MakeFolder && it.path.lowercase() in written }
                 .forEach { retrying { target.files.keepDate(it.path, it.from.modified) } }
             if (pick.isFolder && steps.isNotEmpty()) finishFolder(pick, walked)
@@ -302,7 +304,7 @@ internal class JobRun(
         val replacing =
             names.found[name.lowercase()]
                 ?.takeIf { choice == Clash.Replace && !it.isFolder }
-                ?.let { Stamp(it.size, it.modified) }
+                ?.let { state.shown[pick.name] ?: Stamp(it) }
         val placement = Placement(join(folder, name), choice == Clash.Replace, replacing)
         state = state.copy(placed = state.placed + (pick.path to placement))
         return stepsFor(pick, placement, sameDrawer, walked)
@@ -633,7 +635,7 @@ internal class JobRun(
      */
     private suspend fun stampOf(step: CopyFile): Stamp? =
         if (state.outside || step.from.size <= WRITTEN_AGAIN) null
-        else atSource { source.files.stat(step.from.path) }?.let { Stamp(it.size, it.modified) }
+        else atSource { source.files.stat(step.from.path) }?.let(::Stamp)
 
     /**
      * Fails a carried-on file unless it's what a straight copy would be: the source still as it was
@@ -661,8 +663,7 @@ internal class JobRun(
         val itself = state.kind == Job.Kind.Move && there != null && besideOriginal(step, hidden)
         // A file that changed after the user chose to replace it, as a job brought back days
         // later may find, is kept: both stay.
-        val asChosen =
-            step.replacing?.let { chosen -> there?.let { Stamp(it.size, it.modified) } == chosen }
+        val asChosen = step.replacing?.let { chosen -> there?.let(::Stamp) == chosen }
         val kept = itself || asChosen == false || step.path.lowercase() in written
         val replace = there != null && !kept
         return try {

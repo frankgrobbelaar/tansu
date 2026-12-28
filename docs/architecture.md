@@ -119,6 +119,45 @@ special shares like C$. When the server can't say, the message stands alone, wit
 BouncyCastle is registered in full at start-up, in place of Android's cut-down copy, because
 sshj's key exchanges need it; smbj uses it for NTLM.
 
+## Remembering and looking ahead
+
+Every drawer's file system is wrapped in a `RememberingFileSystem`, so browsing doesn't wait on a
+server where it needn't. A listing always asks the drawer, and what the folder held is kept in
+memory. Opening it again shows that at once, while it's listed anew behind it. What tansu changes
+itself, jobs included, is forgotten as it changes, so a file just deleted doesn't show again for a
+moment; the folder's row counts it, and says today, without asking again. Nothing goes on the
+phone's storage: tansu keeps no record of the user's files, so once it has closed, a folder's first
+listing waits for the server.
+
+There's room for about 30,000 entries a drawer, and one folder, however big, takes up no more than a
+quarter of it. What a job or a look only passed through makes way first. Then it's those the user
+opened (`open`, where a job calls `list`), down to half of the room, and then those looked into for
+being in sight, each time the one wanted longest ago before the rest.
+
+While a folder is on screen, Browse and Save to look into the folders in it (`lookAhead`): those in
+sight, then the next ten, eight at a time. Each is listed first, for how much it holds, which is
+also what shows at once if it's opened. After that comes its date. A folder's own date moves only
+as something is put straight into it, taken out or renamed, so `Photos` would say last year with a
+photo from today in `Photos/2026/12`. Tansu goes on down for the newest thing in it
+(`Entry.newest`): into the folders that changed last first, up to 24 of them on a server and 200 on
+the phone, and no further than something from today, as a row says only the day. In a tree bigger
+than that it's the newest thing in the ones tansu got to, so it can be older than the truth. Hidden
+files and folders, links, and dates more than a day ahead, as a camera with its clock wrong gives,
+don't count. Until a folder has been looked into, its row leaves the date out, rather than show one
+that may be wrong; one that can't be looked into goes by its own.
+
+What was found out in the last five minutes isn't asked for again, unless tansu has changed
+something in the folder since, the folder's own date is another by now, or the one it's in is
+pulled down to refresh. Something newer seen further down, as when the user goes there or tansu
+changes something, counts for every folder above it as well, even past where a look would have
+stopped. Only a look that gets through the whole of a folder can give it an older date again.
+
+Sorted by date, folders move as their dates come in, so those are filled in together once they're
+all known, or every 2 seconds while that takes longer, but not while they're being scrolled past.
+That's for the first 200: in a folder with more, the rest go by their own dates. So do those a look
+didn't get to when the server stops answering, which isn't said until the server is next needed:
+nobody asked for the look.
+
 ## Jobs
 
 - A job (`jobs/Job.kt`) is an operation (copy, move or delete), what was picked, where it came from
@@ -157,9 +196,10 @@ sshj's key exchanges need it; smbj uses it for NTLM.
   source's size (unless another app shared it, which may not say), and only then takes its name: with a rename that fails if the name
   is taken, so a clash the listing missed (or a file that arrived while the job was paused) keeps
   both, or, when the user chose Replace, with a rename that replaces the old file in one step:
-  only the file as it was when the clash was settled, by its size and date, so one saved again
-  since, as a job resumed later may find, is kept beside the copy. A half-written file is never
-  visible under a real name, and it's the only thing Cancel removes.
+  only the very file they were shown, by its size and date. One saved again since, as a job resumed
+  later may find, or one that shows as it was last time while its folder is listed again, is kept
+  beside the copy. A half-written file is never visible under a real name, and it's the only thing
+  Cancel removes.
 - The job remembers every file it named, and never replaces one of them; nor does a move replace
   the very file it's moving, reached another way (a link, or a second drawer on the same disk):
   that shows as the hidden file appearing beside the original too. Two folders whose names differ
@@ -170,10 +210,10 @@ sshj's key exchanges need it; smbj uses it for NTLM.
 - A copy, a file moved to another drawer and a saved share keep their original's date
   (`FileSystem.setModified`), so they say when they last changed rather than when they were put
   there. A file gets it while it still has its hidden name; a folder the job made gets it once
-  everything's in it, as whatever goes into a folder changes its date, and one it merged into keeps
-  its own. Another app's shared file has a date if it's from Android's media store or an app that
-  gives out documents. Where there's no date to keep, or a server won't have one set, it's the day
-  the file came.
+  everything's in it, the deepest first, as whatever goes into a folder changes its date, and one it
+  merged into keeps its own. Another app's shared file has a date if it's from Android's media store
+  or an app that gives out documents. Where there's no date to keep, or a server won't have one set,
+  it's the day the file came.
 - A move remembers each copy it has made until it has checked it and removed the original, so a
   move that stops in between checks that copy rather than making another. The original goes only
   as it was when copied: one that has changed since, or that turns out to be the copy itself,

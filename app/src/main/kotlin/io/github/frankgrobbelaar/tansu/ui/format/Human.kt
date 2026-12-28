@@ -56,7 +56,8 @@ object Human {
 
     /**
      * The line under a name in Browse: a folder's count and day, or a file's size and time, as far
-     * as they're known. Not every app says when a file it shares changed.
+     * as they're known. A folder is looked into for its own, and not every app says when a file it
+     * shares changed.
      */
     fun meta(
         entry: Entry,
@@ -71,8 +72,8 @@ object Human {
                 else -> entry.childCount?.let { count(it, locale) }
             }
         val second =
-            entry.modified
-                .takeIf { it > 0 }
+            entry.changed
+                ?.takeIf { it > 0 }
                 ?.let {
                     date(it, withTime = !entry.isFolder, now, zone, locale)
                 }

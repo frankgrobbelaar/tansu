@@ -17,35 +17,48 @@ import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.HostKey
 import io.github.frankgrobbelaar.tansu.files.ListsShares
+import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.Sort
+import io.github.frankgrobbelaar.tansu.files.SortBy
 import io.github.frankgrobbelaar.tansu.files.browseOrder
+import io.github.frankgrobbelaar.tansu.files.byOwnDates
+import io.github.frankgrobbelaar.tansu.files.foldersAhead
 import io.github.frankgrobbelaar.tansu.files.isWithin
 import io.github.frankgrobbelaar.tansu.files.join
+import io.github.frankgrobbelaar.tansu.files.open
 import io.github.frankgrobbelaar.tansu.jobs.Clash
 import io.github.frankgrobbelaar.tansu.jobs.Clipboard
 import io.github.frankgrobbelaar.tansu.jobs.Failure
 import io.github.frankgrobbelaar.tansu.jobs.Held
 import io.github.frankgrobbelaar.tansu.jobs.Job
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
+import io.github.frankgrobbelaar.tansu.jobs.Stamp
 import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.jobs.reasonOf
 import io.github.frankgrobbelaar.tansu.servers.SavedServers
 import io.github.frankgrobbelaar.tansu.servers.Server
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
+import io.github.frankgrobbelaar.tansu.ui.kit.Sight
 import io.github.frankgrobbelaar.tansu.ui.servers.LocalNetwork
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -53,12 +66,15 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class BrowseUiState(
     val drawers: List<DrawerTab>,
     val drawer: DrawerTab,
     val crumbs: List<Crumb>,
     val entries: List<Entry> = emptyList(),
+    /** Whether [entries] says what's in the folder, if only as it was when last listed. */
+    val listed: Boolean = false,
     val loading: Boolean = true,
     /** The listing is taking a while, as a server waking up does. */
     val slow: Boolean = false,
@@ -90,6 +106,8 @@ data class BrowseUiState(
     val showHidden: Boolean = false,
     /** What the folder is being searched for; null when it isn't being searched. */
     val search: String? = null,
+    /** Whether [entries] are only what a search found: they trail what's typed by a moment. */
+    val onlyFound: Boolean = false,
 ) {
     val searching: Boolean
         get() = search != null
@@ -102,7 +120,7 @@ data class BrowseUiState(
 
     /** The folder as a person reads it, such as "NAS › Media › Photos". */
     val label: String
-        get() = crumbs.joinToString(" › ") { it.name }
+        get() = labelOf(crumbs)
 
     /** What [fetching] is for: opening one file, reading a PDF in tansu, or sharing them. */
     enum class Purpose {
@@ -203,7 +221,6 @@ class BrowseViewModel(
     private val drawerId = savedState.getMutableStateFlow(DRAWER, phone.id)
     private val paths = savedState.getMutableStateFlow(PATHS, emptyMap<String, String>())
     private val troubled = MutableStateFlow(emptySet<String>())
-    private val listing = MutableStateFlow(Listing(loading = true))
     private val added = MutableStateFlow<String?>(null)
     private val picked = MutableStateFlow(emptySet<String>())
     private val notice = MutableStateFlow<BrowseUiState.Notice?>(null)
@@ -229,13 +246,20 @@ class BrowseViewModel(
                 hereOf(drawers.value, drawerId.value, paths.value),
             )
 
+    /** What's in a folder: the one on show, or till its listing has been put in order, the last. */
+    private val listing = MutableStateFlow(Listing(here.value, loading = true))
+
+    /** The listing that's through, whose folders can be looked into. */
+    private val through = MutableStateFlow<Through?>(null)
+    private val inSight = MutableStateFlow(Sight(0..0))
+
     /**
      * The listing in the order chosen, sorted once for each listing and order. Sorting thousands of
      * names is real work, so it's done off the main thread.
      */
     private val sorted: StateFlow<Listing> =
         combine(listing, settings.sort) { listing, sort ->
-                listing.copy(entries = listing.entries.sortedWith(browseOrder(sort)))
+                listing.copy(entries = listing.entries?.sortedWith(browseOrder(sort)))
             }
             .flowOn(compute)
             .stateIn(viewModelScope, SharingStarted.Eagerly, listing.value)
@@ -247,24 +271,19 @@ class BrowseViewModel(
     private val shown: StateFlow<Listing> =
         combine(sorted, settings.showHidden, search) { listing, showHidden, search ->
                 val entries =
-                    listing.entries.filter {
+                    listing.entries?.filter {
                         (showHidden || !it.isHidden) &&
                             (search.isNullOrEmpty() || it.name.contains(search, true))
                     }
-                listing.copy(entries = entries)
+                listing.copy(entries = entries, onlyFound = !search.isNullOrEmpty())
             }
             .flowOn(compute)
             .stateIn(viewModelScope, SharingStarted.Eagerly, listing.value)
 
-    /** How the folder on show is arranged: its order, list or grid, and any search. */
+    /** How folders are arranged: their order, which are grids, and any search. */
     private val arrangement =
-        combine(here, settings.grids, settings.choices, search) { here, grids, choices, search ->
-            Arrangement(
-                sort = choices.sort,
-                grid = gridKey(here) in grids,
-                showHidden = choices.showHidden,
-                search = search,
-            )
+        combine(settings.grids, settings.choices, search) { grids, choices, search ->
+            Arrangement(choices.sort, grids, choices.showHidden, search)
         }
 
     /** Whether to offer a first server, and the name of one just added. */
@@ -297,12 +316,15 @@ class BrowseViewModel(
         }
 
     val state: StateFlow<BrowseUiState> =
-        combine(here, shown, news, tools, arrangement) { here, listing, news, tools, arranged ->
+        combine(shown, news, tools, arrangement) { listing, news, tools, arranged ->
+                // Where Browse is and what's there change together.
+                val here = listing.here
                 BrowseUiState(
                     drawers = news.drawers.map { tabOf(it, news.troubled) },
                     drawer = tabOf(here.drawer, news.troubled),
                     crumbs = crumbsOf(here),
-                    entries = listing.entries,
+                    entries = listing.entries.orEmpty(),
+                    listed = listing.entries != null,
                     loading = listing.loading,
                     slow = listing.slow,
                     problem = listing.problem,
@@ -318,9 +340,10 @@ class BrowseViewModel(
                     fetching = tools.fetching,
                     fetched = tools.fetched,
                     sort = arranged.sort,
-                    grid = arranged.grid,
+                    grid = gridKey(here) in arranged.grids,
                     showHidden = arranged.showHidden,
                     search = arranged.search,
+                    onlyFound = listing.onlyFound,
                 )
             }
             // On screen while something watches it, as Browse does only while it's in front.
@@ -355,6 +378,7 @@ class BrowseViewModel(
         }
         viewModelScope.launch { watchJobs() }
         viewModelScope.launch { watchLanding() }
+        viewModelScope.launch { lookAhead() }
     }
 
     /**
@@ -386,9 +410,23 @@ class BrowseViewModel(
         goTo(crumb.path)
     }
 
-    /** Lists the folder again, keeping what's shown until the new listing arrives. */
-    fun refresh() {
-        if (loading?.isActive != true) load(here.value, fresh = false)
+    /**
+     * Lists the folder again, keeping what's shown until the new listing arrives. Done [anew], as
+     * when it's pulled down, what's known of the folders in it is found out again as well.
+     */
+    fun refresh(anew: Boolean = false) {
+        val here = here.value
+        if (anew) here.memory?.doubt()
+        when {
+            loading?.isActive != true -> load(here, fresh = false)
+            // The one on its way may have been asked for before what they pulled it down to see.
+            anew -> relist = true
+        }
+    }
+
+    /** What's in sight: the folders among it are looked into first. */
+    fun see(sight: Sight) {
+        inSight.value = sight
     }
 
     /** Lists the folder again for what a job changed, once any listing on its way is through. */
@@ -433,16 +471,18 @@ class BrowseViewModel(
     }
 
     fun selectAll() {
-        picked.value = shown.value.entries.map { it.path }.toSet()
+        picked.value = shown.value.entries.orEmpty().map { it.path }.toSet()
     }
 
     fun clearSelection() {
         picked.value = emptySet()
     }
 
-    fun cut() = hold(cut = true)
-
-    fun copy() = hold(cut = false)
+    /** Picks up what's selected, to paste elsewhere: to move if [cut], or else to copy. */
+    fun hold(cut: Boolean) {
+        clipboard.hold(state.value.picked, whereHere(), cut)
+        clearSelection()
+    }
 
     fun dropHeld() {
         clipboard.clear()
@@ -450,25 +490,38 @@ class BrowseViewModel(
 
     /** What's held whose name is already in this folder: the user settles each before pasting. */
     fun clashes(): List<Clashing> {
-        val held = clipboard.contents.value ?: return emptyList()
         // The phone and SMB don't tell names apart by case, so neither does a clash.
-        val here = listing.value.entries.associateBy { it.name.lowercase() }
-        return held.picks.mapNotNull { pick ->
-            here[pick.name.lowercase()]?.let { Clashing(it, pick) }
+        val there = listing.value.entries.orEmpty().associateBy { it.name.lowercase() }
+        return clipboard.contents.value?.picks.orEmpty().mapNotNull { pick ->
+            there[pick.name.lowercase()]?.let { Clashing(it, pick) }
         }
     }
 
-    /** Starts copying or moving what's held into this folder, settling clashes as [choices] say. */
-    fun paste(choices: Map<String, Clash>) {
+    /**
+     * Starts copying or moving what's held into this folder, settling clashes as [choices] say.
+     * Only the very files they were shown are replaced: the folder may be on show as it was last
+     * time, and a file that has changed since is kept as well.
+     */
+    fun paste(choices: Map<Clashing, Clash>) {
         val held = clipboard.contents.value ?: return
         val to = whereHere()
-        if (held.cut) jobs.move(held.picks, held.from, to, choices)
-        else jobs.copy(held.picks, held.from, to, choices)
+        val clashes = choices.mapKeys { (clash) -> clash.incoming.name }
+        val shown =
+            choices.keys
+                .filterNot { it.here.isFolder }
+                .associate { it.incoming.name to Stamp(it.here) }
+        if (held.cut) jobs.move(held.picks, held.from, to, clashes, shown)
+        else jobs.copy(held.picks, held.from, to, clashes, shown)
         clipboard.clear()
     }
 
     fun delete() {
-        jobs.delete(state.value.picked, whereHere())
+        // What was picked may be gone by itself as they were asked.
+        val picks =
+            state.value.picked.ifEmpty {
+                return
+            }
+        jobs.delete(picks, whereHere())
         clearSelection()
     }
 
@@ -537,11 +590,6 @@ class BrowseViewModel(
         fetched.value = null
     }
 
-    private fun hold(cut: Boolean) {
-        clipboard.hold(state.value.picked, whereHere(), cut)
-        clearSelection()
-    }
-
     /** A quick change to this folder, then a fresh listing; a refusal is said once. */
     private fun change(block: suspend (FileSystem) -> Unit) {
         viewModelScope.launch {
@@ -556,7 +604,7 @@ class BrowseViewModel(
 
     private fun whereHere(): Where {
         val here = here.value
-        return Where(here.drawer.id, here.path, here.drawer.name, state.value.label)
+        return Where(here.drawer.id, here.path, here.drawer.name, labelOf(crumbsOf(here)))
     }
 
     /** Lists the folder again when a job that touched this drawer ends, and says how it went. */
@@ -638,6 +686,93 @@ class BrowseViewModel(
     }
 
     /**
+     * Looks into the folders on show while Browse is on screen, so they open at once, and for what
+     * their rows say. Each listing that comes through starts it afresh.
+     */
+    private suspend fun lookAhead() {
+        val byDate = settings.sort.map { it.by == SortBy.Modified }.distinctUntilChanged()
+        var looking: kotlinx.coroutines.Job? = null
+        combine(through, onScreen, byDate) { through, onScreen, byDate ->
+                through?.takeIf { onScreen }?.here to byDate
+            }
+            .collect { (here, byDate) ->
+                // Not waited for: what's been asked of a server that's gone quiet can't be stopped,
+                // and other drawers needn't wait for it to give up.
+                looking?.cancel()
+                looking = here?.let { viewModelScope.launch { lookInto(it, byDate) } }
+            }
+    }
+
+    /**
+     * Looks into the folders in [here], those in sight first, and fills in their rows with what's
+     * found as it comes. Sorted [byDate], though, that moves the rows, so then it looks into them
+     * all and fills them in at once.
+     */
+    private suspend fun lookInto(here: Here, byDate: Boolean) {
+        val files = here.memory ?: return
+        fun Flow<Listing>.entriesHere() = filter {
+            it.here == here && !it.loading
+        }
+            .map { it.entries.orEmpty() }
+        try {
+            if (byDate) {
+                // Those a search leaves out, or hidden ones, too: they have their place among the
+                // rest once they're back.
+                sorted.entriesHere().collectIndexed { index, entries ->
+                    val folders = entries.filter { it.isOwnFolder }
+                    // Again for any a job puts here.
+                    if (index == 0 || folders.any { it.changed == null }) {
+                        lookIntoAll(here, files, folders.take(MOST_BY_DATE))
+                    }
+                }
+            } else {
+                val rows = inSight.map { it.rows }.distinctUntilChanged()
+                files.lookAhead(combine(shown.entriesHere(), rows, ::foldersAhead)).collect {
+                    fill(here, moves = false, files::filledIn)
+                    delay(FILL_EVERY_MILLIS)
+                }
+            }
+        } catch (_: FileSystemException) {
+            // The server's gone quiet. What was found stands, and the next listing says what's
+            // wrong.
+            fill(here, moves = byDate) { files.filledIn(it).byOwnDates() }
+        }
+    }
+
+    /**
+     * Looks into [folders], then moves the rows of [here] to where what was found has them, or
+     * every so often if that takes a while.
+     */
+    private suspend fun lookIntoAll(
+        here: Here,
+        files: RememberingFileSystem,
+        folders: List<Entry>,
+    ) = coroutineScope {
+        val meanwhile = launch {
+            while (true) {
+                delay(MOVE_EVERY_MILLIS)
+                fill(here, moves = true, files::filledIn)
+            }
+        }
+        files.lookAhead(flowOf(folders)).collect()
+        meanwhile.cancel()
+        fill(here, moves = true) { files.filledIn(it).byOwnDates() }
+    }
+
+    /**
+     * Fills in the rows of [here], if it's still on show, [with] what's known by now. If that
+     * [moves] them, it waits for them to stand still: it would stop a flick through them dead.
+     */
+    private suspend fun fill(here: Here, moves: Boolean, with: (List<Entry>) -> List<Entry>) {
+        if (moves) inSight.first { !it.scrolling }
+        withContext(compute) {
+            listing.update {
+                if (it.here == here) it.copy(entries = it.entries?.let(with)) else it
+            }
+        }
+    }
+
+    /**
      * Lists [here]: afresh, or keeping what's shown until the listing arrives. A [quiet] listing,
      * made only to catch up with a job, keeps what's shown if it fails.
      */
@@ -645,7 +780,13 @@ class BrowseViewModel(
         loading?.cancel()
         relist = false
         loading = viewModelScope.launch {
-            listing.update { if (fresh) Listing(loading = true) else it.copy(loading = true) }
+            if (fresh) {
+                through.value = null
+                // What it held last time shows at once, until what it holds now is known.
+                listing.value = Listing(here, here.memory?.remembered(here.path), loading = true)
+            } else {
+                listing.update { it.copy(loading = true) }
+            }
             // A server slow to answer is said to be, rather than left looking like an empty folder.
             val slow = launch {
                 delay(SLOW_AFTER_MILLIS)
@@ -658,28 +799,32 @@ class BrowseViewModel(
             ensureActive()
             if (quiet && result.problem != null) {
                 listing.update { it.copy(loading = false, slow = false) }
-                return@launch
+            } else {
+                show(result)
+                if (!quiet && result.entries != null) through.value = Through(here)
             }
-            val drawerId = here.drawer.id
-            troubled.update {
-                if (result.problem.isServerWide()) it + drawerId else it - drawerId
-            }
-            // What's gone since can't stay picked.
-            val there = result.entries.mapTo(HashSet()) { it.path }
-            picked.update { it.intersect(there) }
-            listing.value = result
             if (relist) load(here, fresh = false)
         }
     }
 
+    /** Shows what a folder holds now, or what's wrong with it. */
+    private fun show(result: Listing) {
+        val drawerId = result.here.drawer.id
+        troubled.update { if (result.problem.isServerWide()) it + drawerId else it - drawerId }
+        // What's gone since can't stay picked.
+        val there = result.entries.orEmpty().mapTo(HashSet()) { it.path }
+        picked.update { it.intersect(there) }
+        listing.value = result
+    }
+
     private suspend fun fetch(here: Here): Listing =
         if (here.drawer.kind == Drawer.Kind.Phone && !access.granted()) {
-            Listing(problem = BrowseUiState.Problem.NoAccess)
+            Listing(here, problem = BrowseUiState.Problem.NoAccess)
         } else {
             try {
-                Listing(here.drawer.fileSystem.list(here.path))
+                Listing(here, here.drawer.fileSystem.open(here.path))
             } catch (e: FileSystemException) {
-                Listing(problem = problemOf(e).withShares(here.drawer.fileSystem))
+                Listing(here, problem = problemOf(e).withShares(here.drawer.fileSystem))
             }
         }
 
@@ -700,7 +845,7 @@ class BrowseViewModel(
 
     private data class Arrangement(
         val sort: Sort,
-        val grid: Boolean,
+        val grids: Set<String>,
         val showHidden: Boolean,
         val search: String?,
     )
@@ -714,12 +859,18 @@ class BrowseViewModel(
         val fetched: BrowseUiState.Fetched?,
     )
 
+    /** What's in [here]: [entries] is null until that's known, if only from last time. */
     private data class Listing(
-        val entries: List<Entry> = emptyList(),
+        val here: Here,
+        val entries: List<Entry>? = null,
         val loading: Boolean = false,
         val slow: Boolean = false,
         val problem: BrowseUiState.Problem? = null,
+        val onlyFound: Boolean = false,
     )
+
+    /** A listing of [here] that came through: each is one of its own, even of the same folder. */
+    private class Through(val here: Here)
 
     companion object {
         private const val DRAWER = "drawer"
@@ -728,6 +879,9 @@ class BrowseViewModel(
         private const val STOP_AFTER_MILLIS = 5_000L
         private const val SLOW_AFTER_MILLIS = 3_000L
         private const val LANDING_EVERY_MILLIS = 2_000L
+        private const val MOVE_EVERY_MILLIS = 2_000L
+        private const val FILL_EVERY_MILLIS = 100L
+        private const val MOST_BY_DATE = 200
 
         val Factory = viewModelFactory {
             initializer {
@@ -748,7 +902,14 @@ class BrowseViewModel(
 }
 
 /** Where Browse is: a drawer, and a folder inside it. */
-private data class Here(val drawer: Drawer, val path: String)
+private data class Here(val drawer: Drawer, val path: String) {
+    /** What the drawer remembers of its folders. */
+    val memory: RememberingFileSystem?
+        get() = drawer.fileSystem as? RememberingFileSystem
+}
+
+/** A folder as a person reads it, such as "NAS › Media › Photos". */
+private fun labelOf(crumbs: List<Crumb>) = crumbs.joinToString(" › ") { it.name }
 
 private fun hereOf(drawers: List<Drawer>, selected: String, paths: Map<String, String>): Here {
     val drawer = drawers.find { it.id == selected } ?: drawers.first()

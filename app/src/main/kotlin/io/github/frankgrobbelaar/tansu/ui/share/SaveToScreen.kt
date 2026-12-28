@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -35,15 +37,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.frankgrobbelaar.tansu.R
-import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.ui.browse.NameDialog
 import io.github.frankgrobbelaar.tansu.ui.format.Human
 import io.github.frankgrobbelaar.tansu.ui.format.rememberToday
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
 import io.github.frankgrobbelaar.tansu.ui.kit.EmptyState
 import io.github.frankgrobbelaar.tansu.ui.kit.FileRow
+import io.github.frankgrobbelaar.tansu.ui.kit.InSight
 import io.github.frankgrobbelaar.tansu.ui.kit.PathBar
+import io.github.frankgrobbelaar.tansu.ui.kit.PlaceKept
+import io.github.frankgrobbelaar.tansu.ui.kit.StaysPut
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
+import io.github.frankgrobbelaar.tansu.ui.kit.rememberTakesAWhile
 
 /** Pick a drawer and a folder for what was shared, then Save here. */
 @Composable
@@ -62,17 +67,21 @@ fun SaveToScreen(state: SaveToUiState, actions: SaveToActions, modifier: Modifie
             onCrumb = actions.onCrumb,
         )
         Box(modifier = Modifier.weight(1f)) {
-            if (state.unreachable) {
-                EmptyState(
-                    icon = TansuIcons.Offline,
-                    title = stringResource(R.string.save_to_unreachable_title, state.drawer.name),
-                    body = stringResource(R.string.save_to_unreachable_body),
-                )
-            } else if (!state.loading) {
-                // Drawn once it's listed, so the list starts at its top.
-                Folders(state.folders, onOpen = actions.onOpen, onNewFolder = { naming = true })
+            PlaceKept(state.drawer.id, state.folder) {
+                val list = rememberLazyListState()
+                if (state.unreachable) {
+                    EmptyState(
+                        icon = TansuIcons.Offline,
+                        title =
+                            stringResource(R.string.save_to_unreachable_title, state.drawer.name),
+                        body = stringResource(R.string.save_to_unreachable_body),
+                    )
+                } else if (state.listed) {
+                    // Nothing until then: an empty list would forget how far down it was.
+                    Folders(state, actions, list, onNewFolder = { naming = true })
+                }
             }
-            if (state.loading) {
+            if (rememberTakesAWhile(state.loading, state.folder)) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)
                 )
@@ -131,21 +140,25 @@ private fun SaveToTopBar(state: SaveToUiState, onClose: () -> Unit) {
 
 @Composable
 private fun Folders(
-    folders: List<Entry>,
-    onOpen: (Entry) -> Unit,
+    state: SaveToUiState,
+    actions: SaveToActions,
+    list: LazyListState,
     onNewFolder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = rememberToday()
+    InSight(list, actions.onSee)
+    StaysPut(state.folders, list)
     LazyColumn(
+        state = list,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
     ) {
-        items(folders, key = { it.path }) { folder ->
+        items(state.folders, key = { it.path }) { folder ->
             FileRow(
                 entry = folder,
                 meta = remember(folder, today) { Human.meta(folder) },
-                onClick = { onOpen(folder) },
+                onClick = { actions.onOpen(folder) },
             )
         }
         item(key = "new folder") {

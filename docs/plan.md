@@ -20,7 +20,7 @@ Tansu is built in small iterations. Each one goes through the same loop before i
 | 6 | Open files | Pictures, videos and PDFs in tansu; other files in another app | Done |
 | 7 | Browse extras and Settings | Search, sort and view, grid, hidden files, and Settings | Done |
 | 8 | Releases and updates | The `release` branch and its workflow, signing, the downloads page, and the in-app update | Done |
-| 9 | Polish | Accessibility, performance, dark theme and the small things | Under way: each job's picks in its detail, the finished notification opening the folder, TalkBack labels on rows, the licences, quick grid thumbnails kept for servers' pictures |
+| 9 | Polish | Accessibility, performance, dark theme and the small things | Under way: each job's picks in its detail, the finished notification opening the folder, TalkBack labels on rows, the licences, quick grid thumbnails kept for servers' pictures, folders that open at once and say when anything in them changed |
 
 The release signing key and its GitHub secrets were made on 12 Nov 2026 (see
 [releasing.md](releasing.md)); the owner keeps the backup.
@@ -72,9 +72,17 @@ many shares ran off the screen), each is fixed and tested.
 - Keys trusted with 0.5.0 have no algorithm until they're trusted again, so sshj takes its own
   order for them; saving the algorithm a server presents after a successful connect would fill it
   in.
+- Samba shows a link to a folder as the folder itself, so a folder holding one says when something
+  last changed where it leads, too, as far as a look goes.
+- Folders that changed today are sorted among themselves by the first thing from today that was
+  found in each, which needn't be the last to change: a look stops there.
 
 ## Decided
 
 - Fetching a server file to open in another app, or to share, stays in Browse with its progress
   and Cancel, not a job with a notification: it's one file the user is waiting on, like the
   update download (decided 2026-11-13).
+- What folders held is remembered only while tansu runs, not on the phone's storage: tansu stores
+  nothing about the user (2026-12-28).
+- Tansu doesn't connect to a server before its drawer is opened. On someone else's network that
+  would offer the login to whatever has the server's address there (2026-12-28).

@@ -14,18 +14,30 @@ import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
+import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
+import io.github.frankgrobbelaar.tansu.files.byOwnDates
+import io.github.frankgrobbelaar.tansu.files.foldersAhead
 import io.github.frankgrobbelaar.tansu.files.isWithin
 import io.github.frankgrobbelaar.tansu.files.join
+import io.github.frankgrobbelaar.tansu.files.open
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
+import io.github.frankgrobbelaar.tansu.ui.kit.Sight
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Save to: what was shared, and the drawer and folder it's going into. */
 data class SaveToUiState(
@@ -36,6 +48,8 @@ data class SaveToUiState(
     val drawer: DrawerTab,
     val crumbs: List<Crumb>,
     val folders: List<Entry> = emptyList(),
+    /** Whether [folders] are the ones there, if only as they were when last listed. */
+    val listed: Boolean = false,
     val loading: Boolean = true,
     /** The folder can't be listed: no All files access, or the server can't be reached. */
     val unreachable: Boolean = false,
@@ -47,6 +61,10 @@ data class SaveToUiState(
 
     val folderName: String
         get() = crumbs.last().name
+
+    /** The folder on show, by its path. */
+    val folder: String
+        get() = crumbs.last().path
 
     val ready: Boolean
         get() = picks.isNotEmpty() && !loading && !unreachable && savedAs == null
@@ -60,6 +78,8 @@ class SaveToActions(
     val onCrumb: (Crumb) -> Unit,
     val onNewFolder: (String) -> Unit,
     val onSave: () -> Unit,
+    /** What's in sight, as that changes. */
+    val onSee: (Sight) -> Unit,
 )
 
 /** Picks a drawer and folder for files shared with tansu, then saves them there as a job. */
@@ -71,6 +91,7 @@ class SaveToViewModel(
     private val shared: FileSystem,
     private val read: suspend () -> List<Entry>,
     from: String,
+    private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     private var drawer = drawers.value.first()
@@ -85,6 +106,8 @@ class SaveToViewModel(
             )
         )
     val state: StateFlow<SaveToUiState> = _state.asStateFlow()
+    private val inSight = MutableStateFlow(0..0)
+    private var showing: Job? = null
 
     init {
         viewModelScope.launch {
@@ -131,6 +154,11 @@ class SaveToViewModel(
         }
     }
 
+    /** What's in sight: those folders are looked into first. */
+    fun see(sight: Sight) {
+        inSight.value = sight.rows
+    }
+
     /** Starts copying the shared files into the folder on show, and remembers it for next time. */
     fun save() {
         val picks = _state.value.picks
@@ -144,44 +172,72 @@ class SaveToViewModel(
         _state.update { it.copy(savedAs = id) }
     }
 
+    /** Lists the folder picked, showing what it held last time meanwhile, then looks into it. */
     private fun show() {
         val drawer = drawer
         val path = path
-        _state.update {
-            it.copy(
-                drawers = drawers.value.map(::tabOf),
-                drawer = tabOf(drawer),
-                crumbs = crumbsOf(drawer, path),
-                folders = emptyList(),
-                loading = true,
-                unreachable = false,
-            )
-        }
-        viewModelScope.launch {
+        val memory = drawer.fileSystem as? RememberingFileSystem
+        showing?.cancel()
+        // Nothing's saved from here on till it's known the folder is there.
+        _state.update { it.copy(loading = true) }
+        showing = viewModelScope.launch {
             val showHidden = settings.showHidden.first()
-            val folders =
-                if (drawer.kind == Drawer.Kind.Phone && !access.granted()) {
-                    null
-                } else {
-                    try {
-                        drawer.fileSystem
-                            .list(path)
-                            .filter { it.isFolder && (showHidden || !it.isHidden) }
-                            .sortedWith(BrowseOrder)
-                    } catch (_: FileSystemException) {
-                        null
-                    }
+            suspend fun folders(entries: List<Entry>) =
+                withContext(compute) {
+                    entries
+                        .filter { it.isFolder && (showHidden || !it.isHidden) }
+                        .sortedWith(BrowseOrder)
                 }
-            // Only the folder still on show takes the listing.
-            if (this@SaveToViewModel.drawer == drawer && this@SaveToViewModel.path == path) {
-                _state.update {
-                    it.copy(
-                        folders = folders.orEmpty(),
-                        loading = false,
-                        unreachable = folders == null,
-                    )
-                }
+
+            val last = memory?.remembered(path)?.let { folders(it) }
+            _state.update {
+                it.copy(
+                    drawers = drawers.value.map(::tabOf),
+                    drawer = tabOf(drawer),
+                    crumbs = crumbsOf(drawer, path),
+                    folders = last.orEmpty(),
+                    listed = last != null,
+                    loading = true,
+                    unreachable = false,
+                )
             }
+            val now = list(drawer, path)?.let { folders(it) }
+            // smbj and sshj can't be stopped: a listing moved on from must not land on this one.
+            ensureActive()
+            _state.update {
+                it.copy(
+                    folders = now.orEmpty(),
+                    listed = now != null,
+                    loading = false,
+                    unreachable = now == null,
+                )
+            }
+            if (now != null && memory != null) lookInto(memory)
+        }
+    }
+
+    /** What's in the folder at [path], or nothing if it can't be listed. */
+    private suspend fun list(drawer: Drawer, path: String): List<Entry>? =
+        if (drawer.kind == Drawer.Kind.Phone && !access.granted()) {
+            null
+        } else {
+            try {
+                drawer.fileSystem.open(path)
+            } catch (_: FileSystemException) {
+                null
+            }
+        }
+
+    /** Looks into the folders on show, so they open at once, and for what their rows say. */
+    private suspend fun lookInto(memory: RememberingFileSystem) {
+        val shown = _state.map { it.folders }
+        try {
+            memory.lookAhead(combine(shown, inSight, ::foldersAhead)).collect {
+                _state.update { it.copy(folders = memory.filledIn(it.folders)) }
+            }
+        } catch (_: FileSystemException) {
+            // The server's gone quiet, and saving there says so if it stays that way.
+            _state.update { it.copy(folders = memory.filledIn(it.folders).byOwnDates()) }
         }
     }
 

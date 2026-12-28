@@ -47,6 +47,23 @@ class BrowseOrderTest {
     }
 
     @Test
+    fun `folders sort by when anything in them changed, or by their own date till that's known`() {
+        val entries =
+            listOf(
+                folder("Old").copy(modified = 5, newest = 5),
+                folder("Changed inside").copy(modified = 1, newest = 9),
+                folder("Not looked into").copy(modified = 7),
+            )
+
+        assertEquals(
+            listOf("Changed inside", "Not looked into", "Old"),
+            entries.sortedWith(browseOrder(Sort(SortBy.Modified, descending = true))).map {
+                it.name
+            },
+        )
+    }
+
+    @Test
     fun `numbers count up the way people read them`() {
         val names = listOf("IMG_10.jpg", "IMG_2.jpg", "IMG_1.jpg", "img_3.jpg")
 

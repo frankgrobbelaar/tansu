@@ -20,7 +20,7 @@ fun browseOrder(sort: Sort): Comparator<Entry> {
     val within =
         when (sort.by) {
             SortBy.Name -> byName
-            SortBy.Modified -> compareBy<Entry> { it.modified }.then(byName)
+            SortBy.Modified -> compareBy<Entry> { it.changed ?: it.modified }.then(byName)
             SortBy.Size -> compareBy<Entry> { it.size }.then(byName)
             SortBy.Type -> compareBy<Entry> { it.type }.then(byName)
         }

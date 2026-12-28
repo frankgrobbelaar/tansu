@@ -60,6 +60,7 @@ class ShareActivity : ComponentActivity() {
                             onOpen = viewModel::open,
                             onCrumb = viewModel::jumpTo,
                             onNewFolder = viewModel::createFolder,
+                            onSee = viewModel::see,
                             onSave = { askNotifications(viewModel::save) },
                         ),
                 )

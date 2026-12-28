@@ -12,6 +12,16 @@ What changed in each version of tansu, newest first, in plain words. A release m
   next day. A file whose date isn't known shows none, rather than 1 Jan 1970.
 - Copied, moved and saved files and folders keep their dates, where they all said they changed the
   moment they were copied.
+- A folder's date says when anything in it last changed, in the folders inside it too, where it said
+  only when something was last put straight into it or taken out. In a very big folder tansu looks
+  only where things changed last. Sorting by date goes by that too. Folders on servers also say how
+  much they hold.
+- Folders on a server open at once: tansu looks into those in sight ahead, and shows a folder it
+  has listed before as it was while it lists it again.
+- Going back up finds a folder scrolled to where it was, and a list at its top stays there when it's
+  sorted another way.
+- Replace replaces only the file you were shown. If it was saved again before the copy got to it,
+  both are kept.
 
 ## 0.5.1 - 2026-12-14
 

@@ -181,7 +181,11 @@ private fun Version(label: String, entry: Entry, modifier: Modifier = Modifier) 
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = Human.meta(entry), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            // Nothing's known yet of a folder on a server that hasn't been looked into.
+            text = Human.meta(entry).ifEmpty { stringResource(R.string.details_kind_folder) },
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -235,12 +239,15 @@ internal fun DetailsSheet(entry: Entry, folder: String, address: String, onDismi
                 else Human.size(entry.size),
             )
             Fact(stringResource(R.string.details_where), folder)
-            if (entry.modified > 0) {
-                Fact(
-                    stringResource(R.string.details_changed),
-                    Human.date(entry.modified, withTime = true),
-                )
-            }
+            entry.changed
+                ?.takeIf { it > 0 }
+                ?.let { changed ->
+                    Fact(
+                        stringResource(R.string.details_changed),
+                        // A folder is only looked into as far as it takes to know the day.
+                        Human.date(changed, withTime = !entry.isFolder),
+                    )
+                }
             Fact(stringResource(R.string.details_path), address + entry.path, monospace = true)
         }
     }

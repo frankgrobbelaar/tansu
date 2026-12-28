@@ -14,19 +14,24 @@ import kotlinx.coroutines.CompletableDeferred
 class MemoryFileSystem(
     private val root: String = "/",
     private val ignoreCase: Boolean = false,
+    /** Dates what changes: 0, unless a test has the time. */
+    private val clock: () -> Long = { 0 },
 ) : FileSystem {
     private val files = mutableMapOf<String, ByteArray>()
     private val folders = mutableSetOf(root)
     private val links = mutableMapOf<String, String>()
 
-    /** When each last changed, where that's been said; since it was, any change makes it 0. */
+    /** When each last changed, where that's been said; since it was, any change makes it now. */
     private val dates = mutableMapOf<String, Long>()
 
     /** Fails any call that touches the path, as where it comes from or goes to. */
     val failures = mutableMapOf<String, FileSystemException>()
 
-    /** Holds the next read of the path until the test completes it. */
+    /** Holds the next read or listing of the path until the test completes it. */
     val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
+
+    /** Every folder listed, in the order they were asked for. */
+    val listed = mutableListOf<String>()
 
     /** Makes every read throw, as a dropped connection does, until set back to false. */
     var broken = false
@@ -80,11 +85,14 @@ class MemoryFileSystem(
     fun paths(): Set<String> = (files.keys + folders + links.keys - root).toSortedSet()
 
     override suspend fun list(path: String): List<Entry> {
+        listed += path
         check(path)
         val at =
             held(real(path))?.takeIf { it in folders } ?: throw FileSystemException.NotFound(path)
         val inside = childrenOf(at).map { entryOf(join(path, nameOf(it))) }
         val linked = links.keys.filter { parentOf(it) == path }.map(::entryOf)
+        // What it held as it was asked, however long that takes to come.
+        gates.remove(path)?.await()
         return inside + linked
     }
 
@@ -174,6 +182,7 @@ class MemoryFileSystem(
             }
         refusal?.let { throw it }
         folders += at
+        changed(at)
         changed(parentOf(at))
     }
 
@@ -197,7 +206,7 @@ class MemoryFileSystem(
                 throw FileSystemException.Exists(to)
             }
             files -= there
-            changed(there)
+            dates -= there
         }
         val moved = { path: String -> real(to) + path.removePrefix(source) }
         dates.keys
@@ -227,7 +236,7 @@ class MemoryFileSystem(
             childrenOf(at).isEmpty() -> folders -= at
             else -> throw FileSystemException.Unreadable(path)
         }
-        changed(at)
+        dates -= at
         changed(parentOf(at))
         answer(path)
     }
@@ -239,9 +248,9 @@ class MemoryFileSystem(
 
     override suspend fun nameLimit(folder: String): Int = MAX_NAME
 
-    /** [path] changed just now, which is 0 here: there's no clock. */
+    /** [path] changed just now. */
     private fun changed(path: String) {
-        dates -= path
+        dates[path] = clock()
     }
 
     /** What was done is done; the answer to it may not arrive. */

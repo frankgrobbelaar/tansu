@@ -38,16 +38,17 @@ internal fun BrowseDialogHost(
                 onCancel = onClose,
             )
         BrowseDialog.Delete ->
-            DeleteDialog(
-                picked = state.picked,
-                drawer = state.drawer.name,
-                folder = state.label,
-                onDelete = {
-                    onClose()
-                    decisions.onDelete()
-                },
-                onCancel = onClose,
-            )
+            if (state.picked.isNotEmpty())
+                DeleteDialog(
+                    picked = state.picked,
+                    drawer = state.drawer.name,
+                    folder = state.label,
+                    onDelete = {
+                        onClose()
+                        decisions.onDelete()
+                    },
+                    onCancel = onClose,
+                )
         BrowseDialog.SortAndView -> SortAndView(state, decisions, onClose)
         is BrowseDialog.Rename ->
             RenameDialog(
@@ -60,7 +61,8 @@ internal fun BrowseDialogHost(
             )
         is BrowseDialog.Details ->
             DetailsSheet(
-                entry = dialog.entry,
+                // As its row has it by now, once it's known when a folder last changed.
+                entry = state.entries.find { it.path == dialog.entry.path } ?: dialog.entry,
                 folder = state.label,
                 address = state.address,
                 onDismiss = onClose,
@@ -91,18 +93,22 @@ private fun SortAndView(state: BrowseUiState, decisions: DialogDecisions, onClos
 private fun ClashSteps(
     dialog: BrowseDialog.Clashes,
     state: BrowseUiState,
-    onPaste: (Map<String, Clash>) -> Unit,
+    onPaste: (Map<Clashing, Clash>) -> Unit,
     onDialog: (BrowseDialog?) -> Unit,
 ) {
-    val clash = dialog.left.first()
+    // What's there as its row has it by now: the folder may have been listed again since.
+    val now = { clash: Clashing ->
+        val here = state.entries.find { it.path == clash.here.path } ?: clash.here
+        clash.copy(here = here)
+    }
     ClashDialog(
-        clash = clash,
+        clash = now(dialog.left.first()),
         folder = state.title,
         moving = state.held?.cut == true,
         rest = dialog.left.size - 1,
         onChoose = { choice: Clash, forRest ->
-            val settled = if (forRest) dialog.left else listOf(clash)
-            val choices = dialog.choices + settled.associate { it.incoming.name to choice }
+            val settled = if (forRest) dialog.left else dialog.left.take(1)
+            val choices = dialog.choices + settled.associate { now(it) to choice }
             val left = dialog.left - settled.toSet()
             if (left.isEmpty()) {
                 onDialog(null)

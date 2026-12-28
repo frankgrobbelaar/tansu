@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +47,7 @@ import io.github.frankgrobbelaar.tansu.appContainer
 import io.github.frankgrobbelaar.tansu.files.Drawer
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.Sort
+import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.jobs.Clash
 import io.github.frankgrobbelaar.tansu.ui.format.Human
 import io.github.frankgrobbelaar.tansu.ui.format.JobWords
@@ -53,10 +57,15 @@ import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
 import io.github.frankgrobbelaar.tansu.ui.kit.EmptyState
 import io.github.frankgrobbelaar.tansu.ui.kit.FileRow
+import io.github.frankgrobbelaar.tansu.ui.kit.InSight
 import io.github.frankgrobbelaar.tansu.ui.kit.PathBar
+import io.github.frankgrobbelaar.tansu.ui.kit.PlaceKept
+import io.github.frankgrobbelaar.tansu.ui.kit.Sight
+import io.github.frankgrobbelaar.tansu.ui.kit.StaysPut
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuIcons
 import io.github.frankgrobbelaar.tansu.ui.kit.TansuTopBar
 import io.github.frankgrobbelaar.tansu.ui.kit.icon
+import io.github.frankgrobbelaar.tansu.ui.kit.rememberTakesAWhile
 import io.github.frankgrobbelaar.tansu.ui.rememberNotificationAsk
 import io.github.frankgrobbelaar.tansu.ui.servers.LocalNetworkAccess
 import io.github.frankgrobbelaar.tansu.ui.servers.rememberLocalNetworkAccess
@@ -102,7 +111,7 @@ fun BrowseRoute(
     BrowseEffects(
         state = state,
         snackbar = snackbar,
-        onResume = viewModel::refresh,
+        onResume = { viewModel.refresh() },
         onUp = { viewModel.up() },
         onClearSelection = viewModel::clearSelection,
         onEndSearch = { viewModel.search(null) },
@@ -110,6 +119,10 @@ fun BrowseRoute(
         onClearNotice = viewModel::noticeShown,
     )
     ShowRequestedFolder(onShow = viewModel::showFolder)
+    LaunchedEffect(state.selecting) {
+        // Listed again behind the question, the folder may hold none of what was to be deleted.
+        if (!state.selecting && dialog == BrowseDialog.Delete) dialog = null
+    }
     val places = Places(onAddServer, { onEditServer(state.drawer) }, onOpenTransfers, onView)
     FetchedEffect(
         fetched = state.fetched,
@@ -154,7 +167,7 @@ internal class DialogDecisions(
     val onCreateFolder: (String) -> Unit,
     val onDelete: () -> Unit,
     val onRename: (Entry, String) -> Unit,
-    val onPaste: (Map<String, Clash>) -> Unit,
+    val onPaste: (Map<Clashing, Clash>) -> Unit,
     val onSort: (Sort) -> Unit,
     val onGrid: (Boolean) -> Unit,
     val onShowHidden: (Boolean) -> Unit,
@@ -246,12 +259,12 @@ private fun BrowseViewModel.actions(
         onPick = ::toggle,
         onCrumb = ::jumpTo,
         onUp = { up() },
-        onRetry = ::refresh,
+        onRetry = { refresh(anew = true) },
         onGrantAccess = { openAllFilesAccess(outside.context) },
         onTrustKey = ::trustNewKey,
         onKeepBlocked = ::keepBlocked,
         onUseShare = ::useShare,
-        onAllowLocalNetwork = { localNetwork.allow(::refresh) },
+        onAllowLocalNetwork = { localNetwork.allow { refresh() } },
         onClearSelection = ::clearSelection,
         onSelectAll = ::selectAll,
         onPaste = {
@@ -261,6 +274,7 @@ private fun BrowseViewModel.actions(
         },
         onDropHeld = ::dropHeld,
         onOpenTransfers = places.onOpenTransfers,
+        onSee = ::see,
     )
 
 /** Opens [entry]: pictures, videos and PDFs in tansu, anything else in another app. */
@@ -291,8 +305,8 @@ private fun BrowseViewModel.selectionActions(
     onDialog: (BrowseDialog) -> Unit,
 ) =
     SelectionActions(
-        onCut = ::cut,
-        onCopy = ::copy,
+        onCut = { hold(cut = true) },
+        onCopy = { hold(cut = false) },
         onShare = {
             val files = state.picked.filterNot { it.isFolder }
             when {
@@ -333,7 +347,7 @@ internal sealed interface BrowseDialog {
     /** Clashes still to settle before pasting, and the choices made so far. */
     data class Clashes(
         val left: List<Clashing>,
-        val choices: Map<String, Clash> = emptyMap(),
+        val choices: Map<Clashing, Clash> = emptyMap(),
     ) : BrowseDialog
 }
 
@@ -416,6 +430,8 @@ class BrowseActions(
     val onPaste: () -> Unit,
     val onDropHeld: () -> Unit,
     val onOpenTransfers: () -> Unit,
+    /** What's in sight, as that changes. */
+    val onSee: (Sight) -> Unit,
 )
 
 /** A drawer's folder: the top bar, the drawers, the path, then the files or why there are none. */
@@ -470,7 +486,7 @@ internal fun BrowseScreen(
 
 /**
  * The folder, pulled down to list it again. A pull shows its own spinner; any other listing shows a
- * thin bar along the top.
+ * thin bar along the top, unless it's through at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -491,7 +507,7 @@ private fun Refreshable(
         modifier = modifier,
     ) {
         content()
-        if (state.loading && !pulled) {
+        if (rememberTakesAWhile(state.loading, state.folder) && !pulled) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }
@@ -501,8 +517,8 @@ private fun Refreshable(
 @Composable
 private fun pathInfo(state: BrowseUiState): String =
     when {
-        state.loading && state.entries.isEmpty() -> ""
-        !state.search.isNullOrEmpty() ->
+        !state.listed -> ""
+        state.onlyFound ->
             pluralStringResource(R.plurals.browse_matches, state.entries.size, state.entries.size)
         else -> Human.count(state.entries.size)
     }
@@ -510,30 +526,43 @@ private fun pathInfo(state: BrowseUiState): String =
 /** The files, as a list or a grid, or why there are none to show. */
 @Composable
 private fun FolderBody(state: BrowseUiState, actions: BrowseActions, localNetworkBlocked: Boolean) {
-    val empty = !state.loading && state.entries.isEmpty()
-    when {
-        state.problem != null -> ProblemState(state, actions, localNetworkBlocked)
-        state.loading && state.slow && state.entries.isEmpty() && state.onServer ->
-            EmptyState(
-                icon = state.drawer.kind.icon,
-                title = stringResource(R.string.browse_waiting_title, state.drawer.name),
-                body = stringResource(R.string.browse_waiting_body),
-            )
-        empty && !state.search.isNullOrEmpty() ->
-            EmptyState(
-                icon = TansuIcons.Search,
-                title = stringResource(R.string.search_empty_title),
-                body = stringResource(R.string.search_empty_body, state.search),
-            )
-        empty ->
-            EmptyState(
-                icon = TansuIcons.Folder,
-                title = stringResource(R.string.browse_empty_title),
-                body = stringResource(R.string.browse_empty_body),
-            )
-        state.grid -> EntryGrid(state, actions)
-        else -> Entries(state, actions)
+    // What a search finds is like a folder in this one: it starts at its top, and this one stays
+    // where it was for after.
+    val place = if (state.onlyFound) join(state.folder, "?") else state.folder
+    // By its address too: the same path in another share, or on another server, isn't this folder.
+    PlaceKept("${state.drawer.id} ${state.address}", place) {
+        val list = rememberLazyListState()
+        val grid = rememberLazyGridState()
+        when {
+            state.problem != null -> ProblemState(state, actions, localNetworkBlocked)
+            // Nothing until it's listed: an empty list would forget how far down it was.
+            !state.listed -> if (state.slow && state.onServer) WaitingState(state)
+            state.entries.isEmpty() && state.onlyFound ->
+                EmptyState(
+                    icon = TansuIcons.Search,
+                    title = stringResource(R.string.search_empty_title),
+                    body = stringResource(R.string.search_empty_body, state.search.orEmpty()),
+                )
+            state.entries.isEmpty() ->
+                EmptyState(
+                    icon = TansuIcons.Folder,
+                    title = stringResource(R.string.browse_empty_title),
+                    body = stringResource(R.string.browse_empty_body),
+                )
+            state.grid -> EntryGrid(state, actions, grid)
+            else -> Entries(state, actions, list)
+        }
     }
+}
+
+/** A server that's taking its time over the first listing, as one waking up does. */
+@Composable
+private fun WaitingState(state: BrowseUiState) {
+    EmptyState(
+        icon = state.drawer.kind.icon,
+        title = stringResource(R.string.browse_waiting_title, state.drawer.name),
+        body = stringResource(R.string.browse_waiting_body),
+    )
 }
 
 /** The job under way, then the selection's actions or the paste bar. */
@@ -608,9 +637,17 @@ private fun MenuItem(icon: ImageVector, label: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Entries(state: BrowseUiState, actions: BrowseActions, modifier: Modifier = Modifier) {
+private fun Entries(
+    state: BrowseUiState,
+    actions: BrowseActions,
+    list: LazyListState,
+    modifier: Modifier = Modifier,
+) {
     val today = rememberToday()
+    InSight(list, actions.onSee)
+    StaysPut(state.entries, list)
     LazyColumn(
+        state = list,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
     ) {
@@ -626,6 +663,6 @@ private fun Entries(state: BrowseUiState, actions: BrowseActions, modifier: Modi
                 modifier = Modifier.animateItem(),
             )
         }
-        if (!state.search.isNullOrEmpty()) item(key = "search note") { SearchNote() }
+        if (state.onlyFound) item(key = "search note") { SearchNote() }
     }
 }
