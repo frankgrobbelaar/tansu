@@ -221,7 +221,7 @@ class SmbFileSystem(
         SMBClient(
             SmbConfig.builder()
                 .withSecurityProvider(BCSecurityProvider())
-                .withSocketFactory(ProxySocketFactory(CONNECT_TIMEOUT_MILLIS))
+                .withSocketFactory(PromptSockets(ProxySocketFactory(CONNECT_TIMEOUT_MILLIS)))
                 .withTimeout(ANSWER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
                 .withReadBufferSize(READ_CHUNK)
                 .build()

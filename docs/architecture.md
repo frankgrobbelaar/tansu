@@ -82,6 +82,10 @@ which Samba gives from 4.22 on. But Samba can't tell a client of a change made b
 program on the NAS itself, so a refresh could go on showing old names, sizes and dates; and smbj can
 miss what it is told. So tansu opens the folder itself, without a lease, and lists that.
 
+Sockets to servers send what they're given at once (`PromptSockets`, which sets `TCP_NODELAY`). TCP
+on its own holds a small piece back until the last one has been acknowledged, so a request sent
+right behind another left a whole trip later, and neither sshj nor smbj turns that off.
+
 An SFTP folder's names are asked for several requests at a time: two, then twice as many in each
 round, up to 32, as sshfs does. A server sends about a hundred names for each, and says there are no
 more only when it's asked once more, while sshj's own `ls` waits for each answer before it asks

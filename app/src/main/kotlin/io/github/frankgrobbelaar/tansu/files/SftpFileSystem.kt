@@ -199,7 +199,7 @@ class SftpFileSystem(
         val verifier = PinnedKey(server.trustedKey)
         val client =
             SSHClient(DefaultConfig()).apply {
-                socketFactory = sockets
+                socketFactory = PromptSockets(sockets)
                 connectTimeout = CONNECT_TIMEOUT_MILLIS
                 timeout = ANSWER_TIMEOUT_MILLIS
                 // The key exchange and each request wait this long too.
