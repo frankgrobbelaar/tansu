@@ -29,6 +29,9 @@ open class JobsFixture {
     protected val photos = Where("nas", "/Photos", "NAS", "NAS › Photos")
     protected val media = Where("share", "/Media", "Share", "Share › Media")
 
+    /** Where what was picked has come to on the phone, as Android's list of media is told. */
+    protected val arrived = mutableListOf<String>()
+
     protected fun TestScope.jobs() =
         Jobs(
             drawers = drawers,
@@ -36,6 +39,7 @@ open class JobsFixture {
             scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
             io = StandardTestDispatcher(testScheduler),
             clock = { testScheduler.currentTime },
+            onArrived = { arrived += it },
         )
 
     protected fun entry(files: MemoryFileSystem, path: String): Entry = runBlocking {

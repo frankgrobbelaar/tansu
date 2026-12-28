@@ -251,6 +251,14 @@ nobody asked for the look.
   merged into keeps its own. Another app's shared file has a date if it's from Android's media store
   or an app that gives out documents. Where there's no date to keep, or a server won't have one set,
   it's the day the file came.
+- Android keeps a list of the phone's media, which Gallery shows. It follows what tansu renames,
+  moves and deletes there, but not what tansu writes: a file made under All files access isn't
+  listed until Android next looks through the storage, or is told of it. So a job says where each
+  pick has come to on the phone, a folder once it's through or the job stops part-way into it, and
+  `AppContainer` has Android look there (`MediaScannerConnection`), in the background. A folder is
+  one look, not one for each file: on the emulator 1,000 small pictures took Android 2 s that way,
+  and one by one they took the copy itself half as long again. A file that replaced another is given
+  its own date again first, as Android 17 went on listing it with the old one's.
 - A move remembers each copy it has made until it has checked it and removed the original, so a
   move that stops in between checks that copy rather than making another. The original goes only
   as it was when copied: one that has changed since, or that turns out to be the copy itself,

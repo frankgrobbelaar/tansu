@@ -48,7 +48,30 @@ private class Names(
     val there: MutableSet<String>,
     val ours: MutableSet<String>,
     val found: Map<String, Entry>,
-)
+) {
+    /**
+     * Nothing if [pick]'s name is free; otherwise what the user [chose], Keep both if they made no
+     * choice. Names are told apart without case, as the phone and SMB do. A name another pick of
+     * this job already took is never replaced: both are the user's. Nor is a file with itself, as
+     * [ontoItself] says: that would be copying it onto itself.
+     */
+    fun clash(pick: Entry, chose: Clash?, ontoItself: Boolean): Clash? {
+        val name = pick.name.lowercase()
+        return when {
+            name in ours -> Clash.KeepBoth
+            name !in there -> null
+            chose == null || (chose == Clash.Replace && ontoItself) -> Clash.KeepBoth
+            else -> chose
+        }
+    }
+}
+
+/** The names of [entries], what's in [folder]. What the job [placed] there before is its own. */
+private fun namesIn(folder: String, entries: List<Entry>, placed: Collection<Placement>): Names {
+    val found = entries.associateBy { it.name.lowercase() }
+    val ours = placed.filter { parentOf(it.path) == folder }.map { nameOf(it.path).lowercase() }
+    return Names(found.keys.toMutableSet(), ours.toMutableSet(), found)
+}
 
 private const val HASH_RADIX = 36
 
@@ -77,6 +100,9 @@ private class FileFailed(val reason: Failure.Reason, val atSource: Boolean = fal
  *
  * What the job must remember to carry on goes to [note], for its [Journal], before each step on a
  * drawer, so a job brought back after Android ends tansu is as safe as one resumed after a pause.
+ *
+ * [arrived] is told where each pick that was copied has come to, once: a folder's when it's
+ * through, with everything in it, or when the job stops part-way into it.
  */
 internal class JobRun(
     job: Job,
@@ -86,6 +112,7 @@ internal class JobRun(
     private val note: (List<Change>) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val arrived: (String) -> Unit = {},
 ) {
     /** All of the job but the sets that grow with every file, which are kept apart below. */
     private var state: Job = job
@@ -146,16 +173,8 @@ internal class JobRun(
         settleLeftover(target)
         val names =
             try {
-                val found = retrying {
-                    target.files.list(to.folder)
-                }
-                    .associateBy { it.name.lowercase() }
-                // What this job placed before it stopped is its own, not a clash.
-                val ours =
-                    state.placed.values
-                        .filter { parentOf(it.path) == to.folder }
-                        .map { nameOf(it.path).lowercase() }
-                Names(found.keys.toMutableSet(), ours.toMutableSet(), found)
+                val there = retrying { target.files.list(to.folder) }
+                namesIn(to.folder, there, state.placed.values)
             } catch (e: FileSystemException) {
                 // The folder they were going to is gone or closed: none of them can go there.
                 state.picks.filter { it.path !in done }.forEach { fail(it, reasonOf(e)) }
@@ -183,19 +202,33 @@ internal class JobRun(
         }
         val blocked = mutableMapOf<String, Failure.Reason>()
         for ((pick, steps) in plans) {
-            steps.forEach { step -> perform(step, target, blocked) }
-            // Whatever goes into a folder changes its date, so the folders this job made get their
-            // originals' now that everything's in them, the deepest first: none that has its own
-            // still holds one that says today. One it merged into keeps its own.
-            steps
-                .asReversed()
-                .filter { it is MakeFolder && it.path.lowercase() in written }
-                .forEach { retrying { target.files.keepDate(it.path, it.from.modified) } }
+            try {
+                carryOut(steps, target, blocked)
+            } finally {
+                val copied = steps.any { it is CopyFile }
+                if (copied) state.placed[pick.path]?.let { arrived(it.path) }
+            }
             if (pick.isFolder && steps.isNotEmpty()) finishFolder(pick, walked)
         }
         // A half kept from before for a file this run never reached, say one gone from where it
         // was, goes: a finished job can't be cancelled to remove it.
         dropPartial(target)
+    }
+
+    /** Carries out one pick's [steps]; those in a folder that's [blocked] fail with it. */
+    private suspend fun carryOut(
+        steps: List<Step>,
+        target: Side,
+        blocked: MutableMap<String, Failure.Reason>,
+    ) {
+        steps.forEach { step -> perform(step, target, blocked) }
+        // Whatever goes into a folder changes its date, so the folders this job made get their
+        // originals' now that everything's in them, the deepest first: none that has its own still
+        // holds one that says today. One it merged into keeps its own.
+        steps
+            .asReversed()
+            .filter { it is MakeFolder && it.path.lowercase() in written }
+            .forEach { retrying { target.files.keepDate(it.path, it.from.modified) } }
     }
 
     /**
@@ -287,7 +320,8 @@ internal class JobRun(
         sameDrawer: Boolean,
         walked: MutableList<Entry>,
     ): List<Step> {
-        val choice = choiceFor(pick, folder, names, sameDrawer)
+        val ontoItself = sameDrawer && join(folder, pick.name) == pick.path
+        val choice = names.clash(pick, state.clashes[pick.name], ontoItself)
         if (choice == Clash.Skip) {
             state = state.copy(skipped = state.skipped + 1)
             return emptyList()
@@ -308,21 +342,6 @@ internal class JobRun(
         val placement = Placement(join(folder, name), choice == Clash.Replace, replacing)
         state = state.copy(placed = state.placed + (pick.path to placement))
         return stepsFor(pick, placement, sameDrawer, walked)
-    }
-
-    /**
-     * Nothing if [pick]'s name is free; otherwise the user's choice, Keep both if they made none.
-     * Names are told apart without case, as the phone and SMB do. A name another pick of this job
-     * already took is never replaced: both are the user's.
-     */
-    private fun choiceFor(pick: Entry, folder: String, names: Names, sameDrawer: Boolean): Clash? {
-        val name = pick.name.lowercase()
-        if (name in names.ours) return Clash.KeepBoth
-        if (name !in names.there) return null
-        val chosen = state.clashes[pick.name] ?: Clash.KeepBoth
-        // Replacing a file with itself is copying it onto itself: keep both instead.
-        val ontoItself = sameDrawer && join(folder, pick.name) == pick.path
-        return if (chosen == Clash.Replace && ontoItself) Clash.KeepBoth else chosen
     }
 
     /**

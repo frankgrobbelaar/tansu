@@ -1,6 +1,7 @@
 package io.github.frankgrobbelaar.tansu
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.storage.StorageManager
 import androidx.compose.runtime.Composable
@@ -114,6 +115,9 @@ class AppContainer(
             drawers.all,
             scope,
             onBusy = { TransferService.start(context) },
+            onArrived = { path ->
+                MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+            },
             journal = FileJournal(File(context.filesDir, "jobs")),
         )
 

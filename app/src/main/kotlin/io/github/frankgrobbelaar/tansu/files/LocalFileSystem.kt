@@ -105,6 +105,20 @@ class LocalFileSystem(
                     Files.move(Paths.get(from), Paths.get(to), StandardCopyOption.ATOMIC_MOVE)
                 else Files.move(Paths.get(from), Paths.get(to))
             }
+            if (replace) dateAnew(Paths.get(to))
+        }
+    }
+
+    /**
+     * Gives [file], which has just taken another's place, the date it already has. Android's list
+     * of media, which Gallery shows, would otherwise go on saying the other's, as seen on Android
+     * 17, and an app that tells pictures apart by it could go on showing the old one.
+     */
+    private fun dateAnew(file: Path) {
+        try {
+            Files.setLastModifiedTime(file, Files.getLastModifiedTime(file))
+        } catch (_: IOException) {
+            // The file's there, under its name: only what that list says of it is at stake.
         }
     }
 

@@ -30,7 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The job queue. Jobs run one at a time, in the order they were started, and each can be paused,
  * resumed, cancelled or retried. [onBusy] is told whenever there's work, so the app can stay alive
  * for it. Each job still to finish is kept in [journal], so one Android ended tansu in the middle
- * of comes back, paused, the next time it starts.
+ * of comes back, paused, the next time it starts. [onArrived] is told where each thing the user
+ * picked has come to on the phone, for Android's list of media, which Gallery shows.
  */
 class Jobs(
     private val drawers: StateFlow<List<Drawer>>,
@@ -40,6 +41,7 @@ class Jobs(
     private val clock: () -> Long = System::currentTimeMillis,
     private val wait: suspend (Long) -> Unit = { delay(it) },
     private val journal: Journal = Journal.None,
+    private val onArrived: (String) -> Unit = {},
 ) {
     private val jobs = MutableStateFlow<List<Job>>(emptyList())
     private val ids = AtomicLong()
@@ -283,6 +285,7 @@ class Jobs(
                     if (++notes % REWRITE_EVERY == 0) journal.begin(run.job)
                     else journal.note(job.id, changes)
                 },
+                arrived = { path -> if (target?.remote == false) onArrived(path) },
                 clock = clock,
                 wait = wait,
             )

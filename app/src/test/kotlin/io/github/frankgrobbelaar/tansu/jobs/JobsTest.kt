@@ -149,6 +149,40 @@ class JobsTest : JobsFixture() {
     }
 
     @Test
+    fun `tells where each pick has come to on the phone, a folder once it's through`() = runTest {
+        nas.file("/Photos/beach.jpg", "sand")
+        nas.file("/Photos/Trip/IMG_8.jpg", "eight").file("/Photos/Trip/Day 2/IMG_9.jpg", "nine")
+        nas.gates["/Photos/Trip/Day 2/IMG_9.jpg"] = CompletableDeferred()
+        val jobs = jobs()
+        val picks = listOf("beach.jpg", "Trip").map { entry(nas, "/Photos/$it") }
+
+        val id = jobs.copy(picks, photos, camera, mapOf("Trip" to Clash.KeepBoth))
+        runCurrent()
+        assertEquals("eight", phone.text("/DCIM/Camera/Trip (1)/IMG_8.jpg"))
+        assertEquals(listOf("/DCIM/Camera/beach.jpg"), arrived)
+
+        // Stopped part-way into the folder, what's come of it so far is there to be seen.
+        jobs.cancel(id)
+        advanceUntilIdle()
+        assertEquals(listOf("/DCIM/Camera/beach.jpg", "/DCIM/Camera/Trip (1)"), arrived)
+    }
+
+    @Test
+    fun `what goes to a server, or is renamed on the phone, isn't told of`() = runTest {
+        phone.folderAt("/Pictures")
+        val jobs = jobs()
+        val pictures = Where("phone", "/Pictures", "Phone", "Phone › Pictures")
+
+        jobs.copy(listOf(entry(phone, "/DCIM/Camera/IMG_1.jpg")), camera, photos, emptyMap())
+        // Android follows it to its new place by itself.
+        jobs.move(listOf(entry(phone, "/DCIM/Camera/Trip")), camera, pictures, emptyMap())
+        advanceUntilIdle()
+
+        assertTrue(nas.exists("/Photos/IMG_1.jpg") && phone.exists("/Pictures/Trip/IMG_3.jpg"))
+        assertEquals(emptyList<String>(), arrived)
+    }
+
+    @Test
     fun `pausing and resuming carries on without doing anything twice`() = runTest {
         val jobs = jobs()
         val held = CompletableDeferred<Unit>()

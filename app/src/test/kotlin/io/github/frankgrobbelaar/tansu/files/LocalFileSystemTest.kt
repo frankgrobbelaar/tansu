@@ -78,6 +78,18 @@ class LocalFileSystemTest {
     }
 
     @Test
+    fun `a file that takes another's place keeps its own date`() = runTest {
+        val there = folder.newFile("beach.jpg").apply { setLastModified(1_600_000_000_000) }
+        val copy = folder.newFile(".half").apply { writeText("new") }
+        copy.setLastModified(1_700_000_000_000)
+
+        files.rename(copy.path, there.path, replace = true)
+
+        assertEquals("new", there.readText())
+        assertEquals(1_700_000_000_000, files.stat(there.path)?.modified)
+    }
+
+    @Test
     fun `marks names that start with a dot as hidden`() = runTest {
         folder.newFile(".nomedia")
 

@@ -77,10 +77,6 @@ was still sending; with smaller things, each is fixed and tested where it can be
   far away. A picture keeps a quarter of that. A folder opened while a file goes up waits behind the
   17 pieces of it on their way: 1.3 seconds at 10 Mbit/s. A connection of their own for jobs would
   keep them out of Browse's way.
-- Files tansu copies or saves onto the phone aren't in Android's own list of media until it next
-  looks for new ones, so copied pictures don't show in Gallery at once. Each is written under a
-  hidden name and then renamed, which Android's list doesn't follow; `MediaScannerConnection` could
-  tell it of them.
 - Samba shows a link to a folder as the folder itself, so a folder holding one says when something
   last changed where it leads, too, as far as a look goes.
 - Folders that changed today are sorted among themselves by the first thing from today that was
