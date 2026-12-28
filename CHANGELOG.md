@@ -5,6 +5,11 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-28
+
+Folders, pictures and files on servers open much sooner, and dates are right: a folder's says when
+anything in it last changed, and a copy keeps its original's.
+
 - A folder on an SMB server shows what's there now each time it's listed. On a server with newer
   software (Samba 4.22 and on), tansu could go on showing old names, sizes and dates, even when
   pulled down to refresh.
