@@ -54,7 +54,10 @@ object Human {
         }
     }
 
-    /** The line under a name in Browse: a folder's count and day, or a file's size and time. */
+    /**
+     * The line under a name in Browse: a folder's count and day, or a file's size and time, as far
+     * as they're known. Not every app says when a file it shares changed.
+     */
     fun meta(
         entry: Entry,
         now: Instant = Instant.now(),
@@ -67,7 +70,12 @@ object Human {
                 entry.childCount == 0 -> "Empty"
                 else -> entry.childCount?.let { count(it, locale) }
             }
-        val second = date(entry.modified, withTime = !entry.isFolder, now, zone, locale)
+        val second =
+            entry.modified
+                .takeIf { it > 0 }
+                ?.let {
+                    date(it, withTime = !entry.isFolder, now, zone, locale)
+                }
         return listOfNotNull(first, second).joinToString(" · ")
     }
 }

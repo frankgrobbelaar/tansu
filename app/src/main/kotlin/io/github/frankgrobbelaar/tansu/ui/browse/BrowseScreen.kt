@@ -47,6 +47,7 @@ import io.github.frankgrobbelaar.tansu.files.Sort
 import io.github.frankgrobbelaar.tansu.jobs.Clash
 import io.github.frankgrobbelaar.tansu.ui.format.Human
 import io.github.frankgrobbelaar.tansu.ui.format.JobWords
+import io.github.frankgrobbelaar.tansu.ui.format.rememberToday
 import io.github.frankgrobbelaar.tansu.ui.kit.Crumb
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerTab
@@ -65,10 +66,6 @@ import io.github.frankgrobbelaar.tansu.ui.viewer.viewingOf
 import java.io.File
 import kotlinx.coroutines.launch
 
-/**
- * Browse, wired to its ViewModel: folders open in place; pictures, videos and PDFs in tansu's
- * viewers; anything else in another app.
- */
 /** Goes to a folder asked for from outside, such as where a finished job's files went, once. */
 @Composable
 private fun ShowRequestedFolder(onShow: (drawerId: String, folder: String) -> Unit) {
@@ -82,6 +79,10 @@ private fun ShowRequestedFolder(onShow: (drawerId: String, folder: String) -> Un
     }
 }
 
+/**
+ * Browse, wired to its ViewModel: folders open in place; pictures, videos and PDFs in tansu's
+ * viewers; anything else in another app.
+ */
 @Composable
 fun BrowseRoute(
     onAddServer: () -> Unit,
@@ -608,6 +609,7 @@ private fun MenuItem(icon: ImageVector, label: Int, onClick: () -> Unit) {
 
 @Composable
 private fun Entries(state: BrowseUiState, actions: BrowseActions, modifier: Modifier = Modifier) {
+    val today = rememberToday()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
@@ -615,7 +617,7 @@ private fun Entries(state: BrowseUiState, actions: BrowseActions, modifier: Modi
         items(state.entries, key = { it.path }) { entry ->
             FileRow(
                 entry = entry,
-                meta = remember(entry) { Human.meta(entry) },
+                meta = remember(entry, today) { Human.meta(entry) },
                 onClick = { actions.onOpen(entry) },
                 onLongClick = { actions.onPick(entry) },
                 selecting = state.selecting,

@@ -8,6 +8,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - A folder on an SMB server shows what's there now each time it's listed. On a server with newer
   software (Samba 4.22 and on), tansu could go on showing old names, sizes and dates, even when
   pulled down to refresh.
+- "Today" and "Yesterday" stay right past midnight, where a folder left open went on saying them the
+  next day. A file whose date isn't known shows none, rather than 1 Jan 1970.
 
 ## 0.5.1 - 2026-12-14
 

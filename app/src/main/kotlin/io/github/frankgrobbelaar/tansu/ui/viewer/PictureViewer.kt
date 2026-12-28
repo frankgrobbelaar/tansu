@@ -229,7 +229,7 @@ private fun PictureFoot(picture: Entry, place: Int, of: Int, modifier: Modifier 
             color = Light,
         )
         Text(
-            text = Human.size(picture.size) + " · " + Human.date(picture.modified, withTime = true),
+            text = Human.meta(picture),
             style = MaterialTheme.typography.labelMedium,
             color = Light.copy(alpha = 0.72f),
         )

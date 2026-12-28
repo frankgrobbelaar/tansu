@@ -50,4 +50,14 @@ class HumanTest {
         assertEquals("Empty · Today", Human.meta(folder.copy(childCount = 0), now, zone, locale))
         assertEquals("4.2 MB · Today, 09:12", Human.meta(file, now, zone, locale))
     }
+
+    @Test
+    fun `a date nobody knows is left out`() {
+        // An app sharing a file says 0; a server that doesn't know gives the start of its calendar.
+        val shared = Entry("a.jpg", "/a.jpg", false, 4_200_000, modified = 0)
+        val undated = shared.copy(modified = at("1601-01-01T00:00:00Z"))
+
+        assertEquals("4.2 MB", Human.meta(shared, now, zone, locale))
+        assertEquals("4.2 MB", Human.meta(undated, now, zone, locale))
+    }
 }

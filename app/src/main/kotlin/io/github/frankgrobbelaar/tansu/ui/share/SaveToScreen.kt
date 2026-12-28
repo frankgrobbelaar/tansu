@@ -38,6 +38,7 @@ import io.github.frankgrobbelaar.tansu.R
 import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.ui.browse.NameDialog
 import io.github.frankgrobbelaar.tansu.ui.format.Human
+import io.github.frankgrobbelaar.tansu.ui.format.rememberToday
 import io.github.frankgrobbelaar.tansu.ui.kit.DrawerChips
 import io.github.frankgrobbelaar.tansu.ui.kit.EmptyState
 import io.github.frankgrobbelaar.tansu.ui.kit.FileRow
@@ -135,6 +136,7 @@ private fun Folders(
     onNewFolder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val today = rememberToday()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp),
@@ -142,7 +144,7 @@ private fun Folders(
         items(folders, key = { it.path }) { folder ->
             FileRow(
                 entry = folder,
-                meta = remember(folder) { Human.meta(folder) },
+                meta = remember(folder, today) { Human.meta(folder) },
                 onClick = { onOpen(folder) },
             )
         }
