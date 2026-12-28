@@ -22,7 +22,8 @@ What changed in each version of tansu, newest first, in plain words. A release m
   sorted another way.
 - Pictures on a server show their thumbnail at once, where the screen stayed black until the whole
   picture was in, and the ones on either side come down ahead, so a swipe doesn't wait.
-- Files come down from an SMB server faster, the more so the further off it is, as over Tailscale.
+- Files come down from an SMB server faster, the more so the further off it is, as over Tailscale, or
+  the quicker the network.
 - Folders on an SFTP server that's far off, as over Tailscale, list in about half the time, and big
   ones in a third.
 - Files copy to and from an SFTP server up to twice as fast on a quick network, and the first folder

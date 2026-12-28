@@ -4,11 +4,13 @@ import com.hierynomus.smbj.SMBClient
 import io.github.frankgrobbelaar.tansu.servers.Secret
 import io.github.frankgrobbelaar.tansu.servers.Secrets
 import io.github.frankgrobbelaar.tansu.servers.Server
+import java.security.Security
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -293,6 +295,9 @@ class SmbFileSystemTest {
         @BeforeClass
         @JvmStatic
         fun startSamba() {
+            // As tansu does when it starts: Android signs messages itself, and the system here
+            // can't without it.
+            Security.addProvider(BouncyCastleProvider())
             // CI always has Docker: without it there, these fail rather than quietly not run.
             assumeTrue(
                 "Docker isn't available, so the Samba tests are skipped",

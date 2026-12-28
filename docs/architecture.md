@@ -99,6 +99,11 @@ thumbnail in the start of a photo, leaves nothing on its way. One read a little 
 picture is, has two at most. smbj's own stream asks for the next piece early too, but only the one,
 and it takes a read the server turns down for the end of the file.
 
+smbj signs every message it sends once it's signed in, so a server signs all it answers, and the one
+thread that reads the answers checks each. Android works those signatures out (`SmbSecurity`), on
+the processor's own instructions: SMB 3's at about 780 MB/s on the emulator, where BouncyCastle, in
+Java, managed 88.
+
 SFTP reads ask for the next pieces before they're read. sshj asks for each piece as much as is
 read at once, and drops every piece in flight when the server sends one short, as OpenSSH does
 any piece asked for over 255 KiB: read 256 KiB at a time, as jobs read, a 3 MiB file came down
@@ -139,7 +144,7 @@ so the server is broken, or means harm. Only disk shares are offered, not IPC$, 
 special shares like C$. When the server can't say, the message stands alone, with Edit server.
 
 BouncyCastle is registered in full at start-up, in place of Android's cut-down copy, because
-sshj's key exchanges need it; smbj uses it for NTLM.
+sshj's key exchanges need it; smbj uses it to sign in.
 
 SSH asks for AES-GCM first, worked out by Android (`SshConfig.kt`), which uses the processor's own
 AES instructions. sshj's first choice, ChaCha20, is worked out in Java by BouncyCastle: on the

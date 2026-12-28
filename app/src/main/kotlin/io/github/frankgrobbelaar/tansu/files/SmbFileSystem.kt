@@ -12,7 +12,6 @@ import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.commons.EnumWithValue.EnumUtils
 import com.hierynomus.protocol.commons.socket.ProxySocketFactory
-import com.hierynomus.security.bc.BCSecurityProvider
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -220,7 +219,7 @@ class SmbFileSystem(
     private fun newClient() =
         SMBClient(
             SmbConfig.builder()
-                .withSecurityProvider(BCSecurityProvider())
+                .withSecurityProvider(SmbSecurity())
                 .withSocketFactory(PromptSockets(ProxySocketFactory(CONNECT_TIMEOUT_MILLIS)))
                 .withTimeout(ANSWER_TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS)
                 .withReadBufferSize(READ_CHUNK)
