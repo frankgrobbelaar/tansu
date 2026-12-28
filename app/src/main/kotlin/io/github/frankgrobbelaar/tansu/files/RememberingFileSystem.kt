@@ -79,9 +79,12 @@ class RememberingFileSystem(
      * to be had from [filledIn]. Folders wanted later take their turn as they're named, and one
      * begun is seen through. What was found out in the last few minutes isn't asked for again.
      *
+     * A row says only the day something last changed, so a look is done with something from today.
+     * To put folders in order, an [exact] one goes on for whatever changed last.
+     *
      * It fails as [list] does if the server is lost; a folder that's closed or gone is passed over.
      */
-    fun lookAhead(wanted: Flow<List<Entry>>): Flow<Unit> = channelFlow {
+    fun lookAhead(wanted: Flow<List<Entry>>, exact: Boolean = false): Flow<Unit> = channelFlow {
         val since = millis() - RECENT_MILLIS
         val free = Semaphore(AT_ONCE)
         val listing = mutableMapOf<String, Job>()
@@ -104,7 +107,7 @@ class RememberingFileSystem(
                 val listed = listing.getValue(folder.path)
                 dating.begin(folder.path) {
                     listed.join()
-                    date(folder, since)
+                    date(folder, since, exact)
                 }
             }
         }
@@ -122,29 +125,30 @@ class RememberingFileSystem(
             }
 
     /** Finds out when anything in [folder] last changed, unless it's known as of [since]. */
-    private suspend fun date(folder: Entry, since: Long) {
-        if (memory.isDated(folder.path, since)) return
+    private suspend fun date(folder: Entry, since: Long, exact: Boolean) {
+        if (memory.isDated(folder.path, since, exact)) return
         memory.asking(folder.path, deep = true) { asking ->
             val at = millis()
-            memory.date(asking, newestIn(folder, since), at)
+            memory.date(asking, newestIn(folder, since, exact), at)
         }
     }
 
     /**
      * When anything in [folder] last changed, leaving out its own date, which its row has. The
      * folders that changed last are listed first, and it's done with something from today, which is
-     * all a row says, or once [reach] are listed. They go one at a time to begin with, as that
-     * mostly finds it, then ever more at once.
+     * all a row says, unless it's to be [exact], or once [reach] are listed. They go one at a time
+     * to begin with, as that mostly finds it, then ever more at once.
      */
-    private suspend fun newestIn(folder: Entry, since: Long): Memory.Found {
+    private suspend fun newestIn(folder: Entry, since: Long, exact: Boolean): Memory.Found {
         val today = now().run { toLocalDate().atStartOfDay(zone) }.toInstant().toEpochMilli()
+        val enough = if (exact) Long.MAX_VALUE else today
         val left = PriorityQueue<Entry>(compareByDescending { it.modified }).apply { add(folder) }
         // Samba shows a link to a folder as the folder itself, so one can lead back up.
         val met = mutableSetOf(folder.id)
         val own = folder.modified.takeIf { it <= latest() } ?: 0
         var newest = 0L
         var listed = 0
-        while (maxOf(own, newest) < today && listed < reach && left.isNotEmpty()) {
+        while (maxOf(own, newest) < enough && listed < reach && left.isNotEmpty()) {
             val next =
                 List(minOf(listed.coerceIn(1, AT_ONCE), reach - listed, left.size)) {
                     left.remove()
@@ -163,8 +167,8 @@ class RememberingFileSystem(
                 it.isOwnFolder && !it.isHidden && (it.id == null || met.add(it.id))
             }
         }
-        val whole = left.isEmpty() || maxOf(own, newest) >= today
-        return Memory.Found(newest, folder.modified, whole)
+        val sufficed = left.isNotEmpty() && maxOf(own, newest) >= enough
+        return Memory.Found(newest, folder.modified, left.isEmpty() || sufficed, exact = !sufficed)
     }
 
     /** When the last of [entries] changed, of those that say so of the folder they're in too. */
@@ -299,9 +303,10 @@ private class Memory {
 
     /**
      * What a look found out of a folder whose row said it changed at [own]: the [newest] date in
-     * it, and whether that's of the [whole] of it.
+     * it, whether that's of the [whole] of it, as far as its row goes, and whether it's [exact]
+     * rather than just something from today.
      */
-    class Found(val newest: Long, val own: Long, val whole: Boolean)
+    class Found(val newest: Long, val own: Long, val whole: Boolean, val exact: Boolean)
 
     /** Someone finding out what's in the folder at [path], and in every folder below if [deep]. */
     class Asking(val path: String, val deep: Boolean) {
@@ -321,6 +326,8 @@ private class Memory {
         val count: Int? = null,
         /** The newest date a look found in it; null until there's been one. */
         val newest: Long? = null,
+        /** Whether that's what changed last, rather than just something from today. */
+        val exact: Boolean = false,
         /** The newest date seen in it by anyone who went further than looks have. */
         val seen: Long = 0,
         /** When it was looked into; 0 if what that found is in doubt. */
@@ -465,6 +472,7 @@ private class Memory {
             it.copy(
                 own = it.own ?: found.own,
                 newest = found.newest,
+                exact = found.exact,
                 // One that got through the whole of it knows better than anyone before it.
                 seen = if (stands && found.whole) 0 else it.seen,
                 at = if (stands) at else 0,
@@ -472,8 +480,8 @@ private class Memory {
         }
 
     @Synchronized
-    fun isDated(path: String, since: Long): Boolean =
-        known[path]?.let { it.newest != null && it.at >= since } == true
+    fun isDated(path: String, since: Long, exact: Boolean): Boolean =
+        known[path]?.let { it.newest != null && it.at >= since && (it.exact || !exact) } == true
 
     /** Anything may have changed since it was found out. */
     @Synchronized

@@ -79,8 +79,6 @@ was still sending; with smaller things, each is fixed and tested where it can be
   keep them out of Browse's way.
 - Samba shows a link to a folder as the folder itself, so a folder holding one says when something
   last changed where it leads, too, as far as a look goes.
-- Folders that changed today are sorted among themselves by the first thing from today that was
-  found in each, which needn't be the last to change: a look stops there.
 
 ## Decided
 

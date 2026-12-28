@@ -87,6 +87,28 @@ class FolderDatesTest : RememberingFixture() {
     }
 
     @Test
+    fun `an exact look goes past the first thing from today, for the last`() = runTest {
+        disk
+            .file("/Photos/new/a.jpg", "")
+            .file("/Photos/old/b.jpg", "")
+            .dated("/Photos", daysAgo(9))
+            .dated("/Photos/new", now.minusHours(5).millis())
+            .dated("/Photos/new/a.jpg", now.minusHours(5).millis())
+            .dated("/Photos/old", daysAgo(8))
+            .dated("/Photos/old/b.jpg", now.minusHours(1).millis())
+        val files = remembering()
+        assertEquals(now.minusHours(5).millis(), files.lookedInto("/").getValue("Photos").changed)
+
+        val rows = files.open("/")
+        files.lookAhead(flowOf(rows), exact = true).collect()
+        assertEquals(now.minusHours(1).millis(), files.row("/", "Photos")?.changed)
+
+        // That's known from then on, and does for any look.
+        assertEquals(emptyList<String>(), askedFor(files.lookAhead(flowOf(rows), exact = true)))
+        assertEquals(emptyList<String>(), askedFor(files.lookAhead(flowOf(rows))))
+    }
+
+    @Test
     fun `today is the phone's own, from its midnight`() = runTest {
         now = ZonedDateTime.of(2026, 12, 28, 0, 30, 0, 0, ZoneId.of("Africa/Johannesburg"))
         disk.file("/After/Sub/a.jpg", "").dated("/After", now.minusMinutes(20).millis())

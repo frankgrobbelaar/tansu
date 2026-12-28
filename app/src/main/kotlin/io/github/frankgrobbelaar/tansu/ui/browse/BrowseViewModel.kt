@@ -752,7 +752,8 @@ class BrowseViewModel(
 
     /**
      * Looks into [folders], then moves the rows of [here] to where what was found has them, or
-     * every so often if that takes a while.
+     * every so often if that takes a while. Those that have no date yet get one first, for which
+     * anything from today will do, and then all of them their place.
      */
     private suspend fun lookIntoAll(
         here: Here,
@@ -765,7 +766,12 @@ class BrowseViewModel(
                 fill(here, moves = true, files::filledIn)
             }
         }
-        files.lookAhead(flowOf(folders)).collect()
+        val undated = files.filledIn(folders).filter { it.changed == null }
+        if (undated.isNotEmpty()) {
+            files.lookAhead(flowOf(undated)).collect()
+            fill(here, moves = true, files::filledIn)
+        }
+        files.lookAhead(flowOf(folders), exact = true).collect()
         meanwhile.cancel()
         fill(here, moves = true) { files.filledIn(it).byOwnDates() }
     }

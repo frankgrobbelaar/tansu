@@ -16,6 +16,8 @@ import io.github.frankgrobbelaar.tansu.jobs.JobRun
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
 import io.github.frankgrobbelaar.tansu.jobs.Where
 import io.github.frankgrobbelaar.tansu.ui.kit.Sight
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -182,6 +184,26 @@ class RememberedFoldersTest : BrowseFixture() {
                 assertEquals(listOf("C", "B", "A"), expectMostRecentItem().names)
             }
         }
+
+    @Test
+    fun `sorted by date, folders from today are in order among themselves too`() = runTest {
+        val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        shelf.file("/A/early/x", "").dated("/A", 1).dated("/A/early", today + 1)
+        shelf.file("/A/late/x", "").dated("/A/late", 1).dated("/A/late/x", today + 3)
+        shelf.file("/B/x", "").dated("/B", 1).dated("/B/x", today + 2)
+        val (late, b) = hold("/A/late") to hold("/B")
+        settings.setSort(Sort(SortBy.Modified, descending = true))
+        val browse = browsing()
+        browse.state.test {
+            browse.select("nas")
+            b.complete(Unit)
+            // Something from today does for a start; which came last takes a look further down.
+            assertEquals(listOf("B", "A"), expectMostRecentItem().names)
+
+            late.complete(Unit)
+            assertEquals(listOf("A", "B"), expectMostRecentItem().names)
+        }
+    }
 
     @Test
     fun `sorted by date, folders don't move while they're being scrolled past`() = runTest {

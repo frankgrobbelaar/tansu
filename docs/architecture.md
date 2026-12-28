@@ -191,9 +191,10 @@ stopped. Only a look that gets through the whole of a folder can give it an olde
 
 Sorted by date, folders move as their dates come in, so those are filled in together once they're
 all known, or every 2 seconds while that takes longer, but not while they're being scrolled past.
-That's for the first 200: in a folder with more, the rest go by their own dates. So do those a look
-didn't get to when the server stops answering, which isn't said until the server is next needed:
-nobody asked for the look.
+Something from today isn't enough to tell which came last, so those are then looked into as far as
+the rest, and put in order among themselves. That's for the first 200: in a folder with more, the
+rest go by their own dates. So do those a look didn't get to when the server stops answering, which
+isn't said until the server is next needed: nobody asked for the look.
 
 ## Jobs
 

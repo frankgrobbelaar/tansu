@@ -9,6 +9,7 @@ What changed in each version of tansu, newest first, in plain words. A release m
   install is in sight without scrolling.
 - Pictures, videos and music copied, moved or saved onto the phone show in Gallery and other apps at
   once, where they stayed out until Android next looked for new ones.
+- Sorted by date, folders that changed today are in the right order among themselves too.
 - An SFTP server whose key was trusted before 0.5.1 is known by the kind of key it has once tansu
   has connected to it again. Adding a newer kind beside it, as an upgrade can, no longer makes tansu
   say its key has changed.
