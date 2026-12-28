@@ -17,6 +17,7 @@ import io.github.frankgrobbelaar.tansu.files.LocalFileSystem
 import io.github.frankgrobbelaar.tansu.files.RememberingFileSystem
 import io.github.frankgrobbelaar.tansu.files.SftpFileSystem
 import io.github.frankgrobbelaar.tansu.files.SmbFileSystem
+import io.github.frankgrobbelaar.tansu.files.sshConfig
 import io.github.frankgrobbelaar.tansu.jobs.Clipboard
 import io.github.frankgrobbelaar.tansu.jobs.FileJournal
 import io.github.frankgrobbelaar.tansu.jobs.Jobs
@@ -36,6 +37,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** A folder to show, asked for from outside Browse, such as by a job's finished notification. */
 data class FolderRequest(val drawerId: String, val folder: String)
@@ -130,6 +133,15 @@ class AppContainer(
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
     val updates = Updates(version, context.cacheDir, settings, scope)
+
+    init {
+        // Getting SSH ready takes about half a second, so that's done as soon as there's an SFTP
+        // server, not once its drawer's opened. Nothing goes to the server for it.
+        scope.launch {
+            servers.all.first { all -> all.any { it.kind == Server.Kind.Sftp } }
+            val _ = sshConfig
+        }
+    }
 
     companion object {
         const val PHONE = "phone"

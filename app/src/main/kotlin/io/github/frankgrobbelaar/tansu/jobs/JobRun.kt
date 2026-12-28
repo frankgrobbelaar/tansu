@@ -822,11 +822,8 @@ internal class JobRun(
 
     companion object {
         const val CHUNK = 256 * 1024
-        /**
-         * How much of a file whose writing broke off is written again when the job carries on: more
-         * than SFTP's 16 writes of 32 KiB in flight, which a broken connection may leave with gaps.
-         */
-        const val WRITTEN_AGAIN = 1024 * 1024L
+        /** How much of a file whose writing broke off is written again when the job carries on. */
+        const val WRITTEN_AGAIN = FileSystem.UNSURE_END.toLong()
         /**
          * How many folders down from a pick a walk goes into one without an id, where links look
          * like folders: further than real folders go, and short of the 40 links Linux follows in

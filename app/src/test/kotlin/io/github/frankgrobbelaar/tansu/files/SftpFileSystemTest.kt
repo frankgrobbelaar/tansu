@@ -19,16 +19,22 @@ import java.security.KeyPairGenerator
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.SocketFactory
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import net.schmizz.sshj.common.Buffer
+import org.apache.sshd.common.cipher.BuiltinCiphers
 import org.apache.sshd.common.compression.BuiltinCompressions
 import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyEncryptionContext
 import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory
+import org.apache.sshd.common.kex.KexProposalOption
 import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.session.Session
+import org.apache.sshd.common.session.SessionListener
 import org.apache.sshd.common.signature.BuiltinSignatures
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.auth.password.PasswordAuthenticator
@@ -339,6 +345,45 @@ class SftpFileSystemTest {
     }
 
     @Test
+    fun `asks first for the ciphers Android is quick at, and takes what else a server has`() {
+        val spoken = CopyOnWriteArrayList<String>()
+        sshd.addSessionListener(
+            object : SessionListener {
+                override fun sessionEvent(session: Session, event: SessionListener.Event) {
+                    if (event != SessionListener.Event.Authenticated) return
+                    spoken += session.getNegotiatedKexParameter(KexProposalOption.S2CENC)
+                }
+            }
+        )
+        val offers =
+            listOf(
+                sshd.cipherFactories,
+                listOf(BuiltinCiphers.aes256gcm),
+                listOf(BuiltinCiphers.aes256ctr, BuiltinCiphers.cc20p1305_openssh),
+                listOf(BuiltinCiphers.aes256ctr),
+            )
+        val bytes = ByteArray(300_000) { it.toByte() }
+
+        offers.forEachIndexed { n, offered ->
+            sshd.cipherFactories = offered
+            sftp().use { files ->
+                runBlocking { files.write("/$n.bin").use { it.write(bytes) } }
+                assertArrayEquals(bytes, readOn(files, "/$n.bin"))
+            }
+        }
+
+        assertEquals(
+            listOf(
+                "aes128-gcm@openssh.com",
+                "aes256-gcm@openssh.com",
+                "chacha20-poly1305@openssh.com",
+                "aes256-ctr",
+            ),
+            spoken,
+        )
+    }
+
+    @Test
     fun `big writes reach a server that takes at most 256 KiB at a time`() {
         val bytes = ByteArray(1_000_000) { it.toByte() }
         sftp().use { files ->
@@ -350,6 +395,47 @@ class SftpFileSystemTest {
             }
         }
         assertTrue(File(folder.root, "photos/big.bin").readBytes().contentEquals(bytes))
+    }
+
+    @Test
+    fun `no more of a file is on its way unanswered than a job writes again if it breaks off`() {
+        val answering = CountDownLatch(1)
+        val listener =
+            object : SftpEventListener {
+                override fun writing(
+                    session: ServerSession,
+                    remoteHandle: String,
+                    localHandle: FileHandle,
+                    offset: Long,
+                    data: ByteArray,
+                    dataOffset: Int,
+                    dataLen: Int,
+                ) = answering.await()
+            }
+        sshd.subsystemFactories.forEach {
+            (it as SftpSubsystemFactory).addSftpEventListener(listener)
+        }
+        val piece = ByteArray(32 * 1024)
+        val sent = AtomicLong()
+
+        sftp().use { files ->
+            val out = runBlocking { files.write("/photos/big.bin") }
+            val writing = thread {
+                out.use {
+                    repeat(PIECES) {
+                        out.write(piece)
+                        sent.addAndGet(piece.size.toLong())
+                    }
+                }
+            }
+            // Left to itself for a while, it waits with this much on its way.
+            writing.join(STALL_MILLIS)
+            assertEquals(FileSystem.UNSURE_END.toLong(), sent.get())
+
+            answering.countDown()
+            writing.join()
+        }
+        assertEquals(PIECES * piece.size.toLong(), File(folder.root, "photos/big.bin").length())
     }
 
     @Test
@@ -705,6 +791,10 @@ class SftpFileSystemTest {
         /** The start of a photo read for its thumbnail, and the pieces it's read in. */
         const val HEAD = 64 * 1024
         const val HEAD_PIECE = 8 * 1024
+
+        /** How many pieces of a file to write, more than may be on their way at once. */
+        const val PIECES = 40
+        const val STALL_MILLIS = 1_000L
 
         // A throwaway key made for this test with `ssh-keygen -t ed25519`; it guards nothing.
         val CLIENT_KEY =

@@ -82,6 +82,15 @@ interface FileSystem {
      * doesn't, a name that's too long fails only as it's given.
      */
     suspend fun nameLimit(folder: String): Int? = null
+
+    companion object {
+        /**
+         * How much at the end of a file whose writing broke off may have gaps, at most: a server
+         * can be sent several pieces before it answers for the first, and any of them can be lost
+         * with the connection.
+         */
+        const val UNSURE_END = 1024 * 1024
+    }
 }
 
 /** A file or folder as Browse shows it. */

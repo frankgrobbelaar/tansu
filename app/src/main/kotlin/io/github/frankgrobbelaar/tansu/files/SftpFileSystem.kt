@@ -19,7 +19,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.schmizz.concurrent.Promise
-import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.DisconnectReason
@@ -198,7 +197,7 @@ class SftpFileSystem(
     private fun connect(secret: Secret): Session {
         val verifier = PinnedKey(server.trustedKey)
         val client =
-            SSHClient(DefaultConfig()).apply {
+            SSHClient(sshConfig).apply {
                 socketFactory = PromptSockets(sockets)
                 connectTimeout = CONNECT_TIMEOUT_MILLIS
                 timeout = ANSWER_TIMEOUT_MILLIS
@@ -496,7 +495,12 @@ private class SftpOutput(
     private companion object {
         /** What sshj's own uploads send at a time. */
         const val MAX_WRITE = 32 * 1024
-        const val UNCONFIRMED_WRITES = 16
+
+        /**
+         * As much as may be lost with the connection, as sshj has one more on its way than it's
+         * told. With the 16 of its own uploads, a copy mostly waited for the server to answer.
+         */
+        const val UNCONFIRMED_WRITES = FileSystem.UNSURE_END / MAX_WRITE - 1
     }
 }
 

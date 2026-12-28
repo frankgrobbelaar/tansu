@@ -111,6 +111,12 @@ nothing asked for can be called off, and all that's asked for after waits behind
 back from a picture as the ones beside it came down left the next folder waiting 3.8 seconds at
 10 Mbit/s, and with 16 one second.
 
+SFTP writes go out 32 KiB at a time too, with up to 32 on their way before the server has answered
+for the first. With the 16 of sshj's own uploads, a copy mostly waited for answers: on the emulator
+it went up at 10 to 15 MB/s, and now at 20 to 22. Any of those on their way can be lost with the
+connection, so that's also how much of a file's end a job writes again when it carries on with it
+(`FileSystem.UNSURE_END`).
+
 A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
 the server won't let tansu look, shows as the link itself, rather than failing the folder it's
@@ -134,6 +140,15 @@ special shares like C$. When the server can't say, the message stands alone, wit
 
 BouncyCastle is registered in full at start-up, in place of Android's cut-down copy, because
 sshj's key exchanges need it; smbj uses it for NTLM.
+
+SSH asks for AES-GCM first, worked out by Android (`SshConfig.kt`), which uses the processor's own
+AES instructions. sshj's first choice, ChaCha20, is worked out in Java by BouncyCastle: on the
+emulator, with the network all but out of the way, it took 40% of a download's time, and files
+came down at 16 to 22 MB/s, where they now do at 27 to 45. A server without AES-GCM gets what sshj
+would have asked for. Every connection shares one sshj configuration, made in the background as
+soon as there's an SFTP server, as making the first takes about half a second: BouncyCastle goes
+through all it can do again for each thing it hasn't been asked for before. Nothing goes to the
+server for that.
 
 ## Remembering and looking ahead
 
@@ -192,7 +207,7 @@ nobody asked for the look.
   as when Tailscale moves from Wi-Fi to mobile data, carries on from where it was rather than
   starting again, whether the job tried again by itself or was paused and resumed: its hidden
   half stays, and the job writes on from its end, less the last MiB, which a broken connection
-  may have left with gaps (SFTP keeps about 16 writes of 32 KiB in flight). It does so only for
+  may have left with gaps (SFTP has up to 32 writes of 32 KiB on their way). It does so only for
   the file the half is of (two paths can share a hidden name's short hash), and only while the
   source still has the size and date a fresh look gave when the half was begun, before it's
   carried on with and again after; otherwise the file starts again. Afterwards the half must hold
