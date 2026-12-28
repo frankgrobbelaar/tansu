@@ -125,9 +125,13 @@ it carries on with it (`FileSystem.UNSURE_END`).
 A link shows as what it points to, flagged as a link: on the phone, on SFTP, and on a Windows
 share, where a link or junction is a reparse point. On SFTP, a link that points nowhere, or where
 the server won't let tansu look, shows as the link itself, rather than failing the folder it's
-in. Samba shows a link to a folder as the folder itself, which tansu can't tell from any other,
-but with the folder's own file id (`Entry.id`), in a listing and from `stat`, so a walk knows a
-link back up to a folder it's in, or to one above where it began.
+in. Samba shows a link to a folder as the folder itself, with the folder's own file id
+(`Entry.id`), in a listing and from `stat`, so a walk knows a link back up to a folder it's in, or
+to one above where it began. A link to a folder elsewhere shows only from the inside: the `..` in
+its listing is the folder that one is really in, not the one the link is in, so what's listed there
+is marked (`SmbLinks`, `Entry.isBehindLink`). That's believed only of a server that has been right
+about a folder's `..` before, as some give none, or one that means nothing. A link to a folder right
+beside it can't be told that way.
 
 An SMB share that isn't there comes with the shares the server does have: Browse offers them in
 place of the missing one, and saves the one tapped as the drawer's share, opening it at its top,
@@ -180,8 +184,10 @@ photo from today in `Photos/2026/12`. Tansu goes on down for the newest thing in
 the phone, and no further than something from today, as a row says only the day. In a tree bigger
 than that it's the newest thing in the ones tansu got to, so it can be older than the truth. Hidden
 files and folders, links, and dates more than a day ahead, as a camera with its clock wrong gives,
-don't count. Until a folder has been looked into, its row leaves the date out, rather than show one
-that may be wrong; one that can't be looked into goes by its own.
+don't count. On a share, where a link can look like the folder it leads to, a folder's own date
+counts for the one it's in only once it's been looked into, which tells the two apart. Until a
+folder has been looked into, its row leaves the date out, rather than show one that may be wrong;
+one that can't be looked into goes by its own.
 
 What was found out in the last five minutes isn't asked for again, unless tansu has changed
 something in the folder since, the folder's own date is another by now, or the one it's in is
@@ -289,9 +295,10 @@ isn't said until the server is next needed: nobody asked for the look.
   looked at fails, rather than being walked without their ids. On SMB
   (`FileSystem.linksLookLikeFolders`), a folder without an id more than 32 folders below the pick
   counts as such a link too, for a server that gives no ids; the phone and SFTP show a link as one,
-  so a walk there goes as deep as the folders do. What remains: a Samba link to a folder elsewhere
-  looks like any other folder, so deleting the folder that holds it empties the folder it points to,
-  and moving it moves what's in there, as in 0.5.0.
+  so a walk there goes as deep as the folders do. A Samba link to a folder elsewhere turns out one
+  as the walk lists it: a delete or a move leaves it where it is and says so, whether it was picked
+  or is in a folder that was, as going on would empty the folder it leads to. A copy takes what it
+  shows, as the folder it looks like.
 - Writes to SFTP go in 32 KiB pieces: OpenSSH refuses any message over 256 KiB. OpenSSH speaks
   SFTP 3, which can't say "already there" or "disk full": a folder or file that fails is looked
   up to tell the two apart, and a write that fails isn't waited out.

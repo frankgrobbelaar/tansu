@@ -182,6 +182,22 @@ class SmbFileSystemTest {
     }
 
     @Test
+    fun `what's in a link to a folder elsewhere says so, and what's in that folder doesn't`() {
+        smb().use { files ->
+            fun list(path: String) = runBlocking { files.list(path) }
+            list("/")
+
+            assertFalse(list("/Films").areBehindLink)
+            assertFalse(list("/Shelf").areBehindLink)
+            assertFalse(list("/Shelf/Plain").areBehindLink)
+            assertTrue(list("/Shelf/films").areBehindLink)
+            assertTrue(list("/Shelf/top").areBehindLink)
+            // What's in the folder is in it, by way of the link too.
+            assertFalse(list("/Shelf/top/Films").areBehindLink)
+        }
+    }
+
+    @Test
     fun `a new file never writes over one that's there, in any case, unless told to replace it`() {
         smb().use { files ->
             runBlocking { files.write("/notes.txt").use { it.write("mine".toByteArray()) } }
@@ -312,11 +328,15 @@ class SmbFileSystemTest {
                     .withCopyToContainer(Transferable.of("old"), "/media/Inbox/old.txt")
                     .waitingFor(Wait.forListeningPort())
             samba.start()
-            // A link back up to the folder it's in, which Samba follows, as it does by default.
+            // A link back up to the folder it's in, which Samba follows, as it does by default, and
+            // links to folders elsewhere.
             samba.execInContainer(
                 "sh",
                 "-c",
-                "mkdir /media/Loop && ln -s /media/Loop /media/Loop/up",
+                "mkdir -p /media/Loop /media/Shelf/Plain && " +
+                    "ln -s /media/Loop /media/Loop/up && " +
+                    "touch /media/Shelf/Plain/a.txt && " +
+                    "ln -s /media/Films /media/Shelf/films && ln -s /media /media/Shelf/top",
             )
         }
 

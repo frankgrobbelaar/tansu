@@ -56,7 +56,12 @@ class RememberingFileSystem(
                         if (e.isOfOneFolder) memory.forget(path)
                         throw e
                     }
-                memory.keep(asking, Memory.Listing(entries, wanted, at), newestOf(entries))
+                memory.keep(
+                    asking,
+                    Memory.Listing(entries, wanted, at),
+                    newestOf(entries),
+                    latest(),
+                )
                 filledIn(entries)
             }
         }
@@ -143,7 +148,6 @@ class RememberingFileSystem(
         val today = now().run { toLocalDate().atStartOfDay(zone) }.toInstant().toEpochMilli()
         val enough = if (exact) Long.MAX_VALUE else today
         val left = PriorityQueue<Entry>(compareByDescending { it.modified }).apply { add(folder) }
-        // Samba shows a link to a folder as the folder itself, so one can lead back up.
         val met = mutableSetOf(folder.id)
         val own = folder.modified.takeIf { it <= latest() } ?: 0
         var newest = 0L
@@ -153,29 +157,50 @@ class RememberingFileSystem(
                 List(minOf(listed.coerceIn(1, AT_ONCE), reach - listed, left.size)) {
                     left.remove()
                 }
-            val inside = coroutineScope {
+            val looked = coroutineScope {
                 next
-                    .map { async { inside(it.path, since, Memory.Wanted.Passing) } }
+                    .map { async { it to inside(it.path, since, Memory.Wanted.Passing) } }
                     .awaitAll()
-                    .flatten()
+                    .toMap()
             }
             // One with hundreds of files in it counts for several, as it takes that long to come.
             // The folder itself has come already, for how much it holds.
-            listed += if (listed == 0) 1 else next.size + inside.size / FILES_IN_ONE
-            newest = maxOf(newest, newestOf(inside))
-            left += inside.filter {
-                it.isOwnFolder && !it.isHidden && (it.id == null || met.add(it.id))
-            }
+            listed +=
+                if (listed == 0) 1 else next.size + looked.values.sumOf { it.size } / FILES_IN_ONE
+            // What a link leads to says nothing of the folder the link is in, and nor does its
+            // date.
+            val folders = looked.filter { (it, inside) -> it == folder || !inside.areBehindLink }
+            val inside = folders.values.flatten()
+            newest = maxOf(newest, newestOf(folders.keys - folder, looked = true), newestOf(inside))
+            left += foldersIn(inside, met)
         }
         val sufficed = left.isNotEmpty() && maxOf(own, newest) >= enough
-        return Memory.Found(newest, folder.modified, left.isEmpty() || sufficed, exact = !sufficed)
+        return Memory.Found(
+            newest = maxOf(newest, newestOf(left - folder, looked = true)),
+            own = folder.modified,
+            whole = left.isEmpty() || sufficed,
+            exact = !sufficed,
+        )
     }
 
-    /** When the last of [entries] changed, of those that say so of the folder they're in too. */
-    private fun newestOf(entries: List<Entry>): Long {
+    /**
+     * The folders among [entries] to look into next, but for those [met]: Samba shows a link to a
+     * folder as the folder itself, so one can lead back up.
+     */
+    private fun foldersIn(entries: List<Entry>, met: MutableSet<String?>): List<Entry> =
+        entries.filter {
+            it.isOwnFolder && !it.isHidden && (it.id == null || met.add(it.id))
+        }
+
+    /**
+     * When the last of [entries] changed, of those that say so of the folder they're in too. Where
+     * a link can look like a folder, a folder doesn't until it's been [looked] into.
+     */
+    private fun newestOf(entries: Collection<Entry>, looked: Boolean = false): Long {
         val latest = latest()
         return entries
             .filterNot { it.isHidden || it.isLink || it.modified > latest }
+            .filter { looked || !it.isFolder || !files.linksLookLikeFolders }
             .maxOfOrNull { it.modified } ?: 0
     }
 
@@ -296,6 +321,9 @@ private class Memory {
             entries.filter { it.isFolder && it.isLink }.mapTo(mutableSetOf()) { it.path }
         }
 
+        /** Whether the folder turned out a link itself. */
+        val isOfLink = entries.areBehindLink
+
         /** How much room it takes: some if it's empty, and never so much that few others fit. */
         val room: Int
             get() = entries.size.coerceIn(1, MOST_ENTRIES / 4)
@@ -354,9 +382,12 @@ private class Memory {
         }
     }
 
-    /** Keeps the [listing] asked for, in which the last thing to change did so at [newest]. */
+    /**
+     * Keeps the [listing] asked for, in which the last thing to change did so at [newest]. A date
+     * past [latest] says nothing.
+     */
     @Synchronized
-    fun keep(asking: Asking, listing: Listing, newest: Long) {
+    fun keep(asking: Asking, listing: Listing, newest: Long, latest: Long) {
         val path = asking.path
         if (asking.outdated) {
             // How much it holds is near enough, where nothing better is known.
@@ -378,13 +409,14 @@ private class Memory {
         for (folder in listing.entries) {
             if (folder.isOwnFolder) meet(folder, start = listing.wanted == Wanted.Opened)
         }
-        see(path, newest)
+        // Its own date says something of those above it too, now it's known to be no link.
+        see(path, maxOf(newest, known[path]?.own?.takeIf { it <= latest } ?: 0))
     }
 
     /**
      * Something in the folder at [path] changed at [date], so in those above it as well. What's
      * hidden, or behind a link, says nothing of those above it, though: a folder that hasn't been
-     * met in a listing may be a link.
+     * met in a listing may be a link, and one that has may have turned out one.
      */
     private fun see(path: String, date: Long) {
         for (folder in withThoseAbove(path)) {
@@ -394,7 +426,9 @@ private class Memory {
     }
 
     private fun isOwnFolder(path: String) =
-        known[path]?.own != null || listings[parentOf(path)]?.let { path !in it.links } == true
+        listings[path]?.isOfLink != true &&
+            (known[path]?.own != null ||
+                listings[parentOf(path)]?.let { path !in it.links } == true)
 
     /** Learns what the listing [folder] is in says of it. */
     private fun meet(folder: Entry, start: Boolean) =

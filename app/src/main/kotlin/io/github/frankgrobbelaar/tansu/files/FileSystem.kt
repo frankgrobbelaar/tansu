@@ -27,9 +27,9 @@ import kotlinx.serialization.Transient
  */
 interface FileSystem {
     /**
-     * Whether a link to a folder can look like the folder itself, as Samba shows one, so only an
-     * id, where the server gives one, tells a link back up from a folder. Elsewhere a link shows as
-     * one.
+     * Whether a link to a folder can look like the folder itself, as Samba shows one. An id, where
+     * the server gives one, tells a link back up from a folder, and what's listed in a link to a
+     * folder elsewhere may say so ([Entry.isBehindLink]). Elsewhere a link shows as one.
      */
     val linksLookLikeFolders: Boolean
         get() = false
@@ -121,6 +121,11 @@ data class Entry(
      * ([RememberingFileSystem]); null until it has.
      */
     @Transient val newest: Long? = null,
+    /**
+     * The folder it was listed in is a link to another, though the listing that one is in shows it
+     * as a folder, as Samba does.
+     */
+    @Transient val isBehindLink: Boolean = false,
 ) {
     val isHidden: Boolean
         get() = isHiddenName(name)
@@ -133,6 +138,10 @@ data class Entry(
     val changed: Long?
         get() = if (isOwnFolder) newest else modified
 }
+
+/** Whether the folder these were listed in is a link that only shows as one from the inside. */
+val List<Entry>.areBehindLink: Boolean
+    get() = firstOrNull()?.isBehindLink == true
 
 /** Names starting with a dot are hidden, as on Linux and Android. */
 internal fun isHiddenName(name: String) = name.startsWith(".")

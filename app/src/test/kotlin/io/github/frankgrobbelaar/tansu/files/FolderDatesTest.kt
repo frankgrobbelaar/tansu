@@ -206,6 +206,50 @@ class FolderDatesTest : RememberingFixture() {
     }
 
     @Test
+    fun `what a Samba link leads to says nothing of the folder the link is in`() = runTest {
+        disk
+            .file("/Album/a.jpg", "")
+            .file("/Album/Day/b.jpg", "")
+            .file("/Other/New/today.jpg", "")
+            .dated("/Album", daysAgo(9))
+            .dated("/Album/a.jpg", daysAgo(8))
+            .dated("/Album/Day", daysAgo(7))
+            .dated("/Album/Day/b.jpg", daysAgo(8))
+            .dated("/Other", millis())
+            .dated("/Other/New", millis())
+            .dated("/Other/New/today.jpg", millis())
+        val files = remembering(files = SambaShare(disk).link("/Album/other", "/Other"))
+
+        // The folder it leads to changed today, and so did what's in it.
+        assertEquals(daysAgo(7), files.lookedInto("/").getValue("Album").changed)
+
+        // The link's own row goes by it, as it shows what's there; those above still don't.
+        assertEquals(millis(), files.lookedInto("/Album").getValue("other").changed)
+        files.open("/Album/other")
+        files.open("/Album/other/New")
+        assertEquals(daysAgo(7), files.row("/", "Album")?.changed)
+    }
+
+    @Test
+    fun `where a link looks like a folder, a folder from today is looked into to be sure`() =
+        runTest {
+            disk
+                .file("/Album/Day/b.jpg", "")
+                .file("/Album/Old/c.jpg", "")
+                .dated("/Album", daysAgo(9))
+                .dated("/Album/Old", daysAgo(8))
+                .dated("/Album/Day", millis())
+                .dated("/Album/Day/b.jpg", daysAgo(8))
+            val files = remembering(files = SambaShare(disk))
+            val album = files.open("/")
+
+            val asked = askedFor(files.lookAhead(flowOf(album)))
+
+            assertEquals(listOf("/Album", "/Album/Day"), asked)
+            assertEquals(millis(), files.filledIn(album).single().changed)
+        }
+
+    @Test
     fun `a closed folder goes by its own date, and the rest are looked into`() = runTest {
         disk
             .file("/Open/a.txt", "")

@@ -4,6 +4,7 @@ import io.github.frankgrobbelaar.tansu.files.Entry
 import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.StreamRefused
+import io.github.frankgrobbelaar.tansu.files.areBehindLink
 import io.github.frankgrobbelaar.tansu.files.isWithin
 import io.github.frankgrobbelaar.tansu.files.join
 import io.github.frankgrobbelaar.tansu.files.nameOf
@@ -435,11 +436,14 @@ internal class JobRun(
 
     /**
      * What's in [folder]; null if it can't be listed, which fails it, unless this job moved it
-     * already.
+     * already. A move doesn't go into one that only turns out a link then, as Samba's do.
      */
     private suspend fun childrenOf(folder: Entry): List<Entry>? =
         try {
+            val follows = folder.isLink || state.kind != Job.Kind.Move
             retrying { source.files.list(folder.path) }
+                .takeIf { follows || !it.areBehindLink }
+                .also { if (it == null) fail(folder, Failure.Reason.Link) }
         } catch (e: FileSystemException) {
             if (e is FileSystemException.NotFound && folder.path in state.removing) {
                 // Its last delete went through as the job stopped: it went with the move.
@@ -975,10 +979,10 @@ internal fun freeName(name: String, isFolder: Boolean, taken: Set<String>): Stri
 
 /**
  * Everything in [folder], files before the folders that hold them, by [list]. Links aren't gone
- * into: each goes on its own. A folder the [trail] in [folder] loops at has [failed], as deleting
- * it would empty the folder it leads back to; Samba wouldn't delete it anyway, as it sees that
- * folder isn't empty. A folder gone already counts, with all it held; one that can't be listed has
- * [failed].
+ * into: each goes on its own. A folder the [trail] in [folder] loops at has [failed], and so has
+ * one that turns out a link: deleting what's in it would empty the folder it leads to, and Samba
+ * wouldn't delete the link itself, as it sees that folder isn't empty. A folder gone already
+ * counts, with all it held; one that can't be listed has [failed].
  */
 private suspend fun inside(
     folder: Entry,
@@ -995,6 +999,10 @@ private suspend fun inside(
             failed(folder, reasonOf(e))
             return emptyList()
         }
+    if (children.areBehindLink) {
+        failed(folder, Failure.Reason.Link)
+        return emptyList()
+    }
     val all = mutableListOf<Entry>()
     for (child in children) {
         when {

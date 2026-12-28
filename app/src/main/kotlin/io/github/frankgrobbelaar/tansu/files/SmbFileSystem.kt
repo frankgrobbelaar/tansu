@@ -3,6 +3,7 @@ package io.github.frankgrobbelaar.tansu.files
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msdtyp.FileTime
 import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.msfscc.fileinformation.FileAllInformation
 import com.hierynomus.msfscc.fileinformation.FileBasicInformation
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
@@ -63,12 +64,18 @@ class SmbFileSystem(
     // Samba follows a link to a folder, as it does by default, and shows it as the folder.
     override val linksLookLikeFolders = true
 
+    private val links = SmbLinks()
+
     override suspend fun list(path: String): List<Entry> =
         onShare(path) { share ->
-            share
-                .listNow(smbPath(path))
+            val listed = share.listNow(smbPath(path))
+            val behindLink =
+                links.isLink(path, own = markOf(".", listed), above = markOf("..", listed)) {
+                    markAt(it, share)
+                }
+            listed
                 .filter { it.fileName != "." && it.fileName != ".." }
-                .map { entryOf(path, it) }
+                .map { entryOf(path, it, behindLink) }
         }
 
     override suspend fun stat(path: String): Entry? =
@@ -76,6 +83,7 @@ class SmbFileSystem(
             try {
                 val info = share.getFileInformation(smbPath(path))
                 val isFolder = info.standardInformation.isDirectory
+                if (isFolder) markOf(info)?.let { links.meet(path, it) }
                 Entry(
                     name = nameOf(path),
                     path = path,
@@ -316,7 +324,7 @@ class SmbFileSystem(
             throw when (e.status.name) {
                 in LOGIN_REFUSED -> FileSystemException.AuthFailed(server.host, e)
                 "STATUS_BAD_NETWORK_NAME" -> FileSystemException.ShareMissing(server.share)
-                "STATUS_ACCESS_DENIED" -> FileSystemException.AccessDenied(path)
+                ACCESS_DENIED -> FileSystemException.AccessDenied(path)
                 "STATUS_OBJECT_NAME_COLLISION" -> FileSystemException.Exists(path)
                 "STATUS_DISK_FULL" -> FileSystemException.NoSpace(path)
                 in NOT_FOUND -> FileSystemException.NotFound(path)
@@ -331,7 +339,19 @@ class SmbFileSystem(
             throw FileSystemException.Unreachable(server.host, e)
         }
 
-    private fun entryOf(parent: String, info: FileIdBothDirectoryInformation): Entry {
+    /** Which folder is at [path] now, if the server lets tansu ask. */
+    private fun markAt(path: String, share: DiskShare): FolderMark? =
+        try {
+            markOf(share.getFileInformation(smbPath(path)))
+        } catch (e: SMBApiException) {
+            if (e.status.name in NOT_FOUND || e.status.name == ACCESS_DENIED) null else throw e
+        }
+
+    private fun entryOf(
+        parent: String,
+        info: FileIdBothDirectoryInformation,
+        behindLink: Boolean,
+    ): Entry {
         val isFolder = EnumUtils.isSet(info.fileAttributes, FileAttributes.FILE_ATTRIBUTE_DIRECTORY)
         return Entry(
             name = info.fileName,
@@ -342,6 +362,7 @@ class SmbFileSystem(
             isLink = isLink(info),
             // Samba shows a link to a folder as the folder, with the folder's own id.
             id = if (isFolder) smbFolderIdOf(info.fileId) else null,
+            isBehindLink = behindLink,
         )
     }
 
@@ -358,6 +379,7 @@ class SmbFileSystem(
         /** The share every SMB server has for its named pipes, and the pipe that lists shares. */
         const val IPC = "IPC$"
         const val SRVSVC_PIPE = "srvsvc"
+        const val ACCESS_DENIED = "STATUS_ACCESS_DENIED"
         const val REPARSE_SYMLINK = 0xA000000CL
         const val REPARSE_MOUNT_POINT = 0xA0000003L
         val LOGIN_REFUSED =
@@ -486,6 +508,19 @@ internal fun smbFolderIdOf(fileId: Long): String? =
 
 /** The file id that isn't one: all ones. */
 private const val NO_FILE_ID = -1L
+
+/** Which folder [name], one of the two dots, is in what was [listed], if the server says. */
+private fun markOf(name: String, listed: List<FileIdBothDirectoryInformation>): FolderMark? =
+    listed.find { it.fileName == name }?.let { markOf(it.fileId, it.lastWriteTime, it.changeTime) }
+
+private fun markOf(info: FileAllInformation): FolderMark? =
+    info.basicInformation.let {
+        markOf(info.internalInformation.indexNumber, it.lastWriteTime, it.changeTime)
+    }
+
+private fun markOf(id: Long, written: FileTime, changed: FileTime): FolderMark? =
+    if (smbFolderIdOf(id) == null) null
+    else FolderMark(id, written.windowsTimeStamp, changed.windowsTimeStamp)
 
 /**
  * What smbj's own failure [e], not the server answering no, means for [server], on a session that's

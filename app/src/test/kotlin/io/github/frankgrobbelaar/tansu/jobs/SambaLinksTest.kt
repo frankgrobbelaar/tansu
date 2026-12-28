@@ -1,5 +1,6 @@
 package io.github.frankgrobbelaar.tansu.jobs
 
+import io.github.frankgrobbelaar.tansu.files.FileSystem
 import io.github.frankgrobbelaar.tansu.files.FileSystemException
 import io.github.frankgrobbelaar.tansu.files.SambaShare
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -11,7 +12,7 @@ import org.junit.Test
 
 /**
  * Links on a Samba share, which shows a link to a folder as the folder itself: a walk can tell one
- * that leads back up only by its id.
+ * that leads back up only by its id, and one that leads elsewhere only from the inside.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SambaLinksTest : JobsFixture() {
@@ -19,7 +20,7 @@ class SambaLinksTest : JobsFixture() {
 
     init {
         share.file("/Media/Album/a.jpg", "a")
-        useSamba(samba)
+        use(samba)
     }
 
     @Test
@@ -88,6 +89,94 @@ class SambaLinksTest : JobsFixture() {
     }
 
     @Test
+    fun `deleting a folder with a link in it to a folder elsewhere deletes nothing there`() =
+        runTest {
+            linkElsewhere()
+            val jobs = jobs()
+
+            val id = jobs.delete(listOf(album()), media)
+            advanceUntilIdle()
+
+            assertEquals(linkFailed(ELSEWHERE), failures(jobs.job(id)))
+            assertEquals(
+                setOf("/Media", "/Media/Album", ELSEWHERE, "/Other", "/Other/keep.txt"),
+                samba.paths(),
+            )
+        }
+
+    @Test
+    fun `moving a folder with a link in it to a folder elsewhere moves nothing from there`() =
+        runTest {
+            linkElsewhere()
+            val jobs = jobs()
+
+            val id = jobs.move(listOf(album()), media, photos, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(linkFailed(ELSEWHERE), failures(jobs.job(id)))
+            assertEquals(setOf("/Photos", "/Photos/Album", "/Photos/Album/a.jpg"), nas.paths())
+            assertEquals(
+                setOf("/Media", "/Media/Album", ELSEWHERE, "/Other", "/Other/keep.txt"),
+                samba.paths(),
+            )
+        }
+
+    @Test
+    fun `copying a folder with a link in it to a folder elsewhere copies what it shows`() =
+        runTest {
+            linkElsewhere()
+            val jobs = jobs()
+
+            val id = jobs.copy(listOf(album()), media, photos, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+            assertEquals("keep", nas.text("/Photos/Album/other/keep.txt"))
+        }
+
+    @Test
+    fun `a link to a folder elsewhere picked itself stays, with all it leads to`() = runTest {
+        linkElsewhere()
+        val picks = listOf(checkNotNull(samba.stat(ELSEWHERE)))
+        val from = Where("share", "/Media/Album", "Share", "Share › Media › Album")
+        val before = samba.paths()
+        val jobs = jobs()
+
+        val delete = jobs.delete(picks, from)
+        val move = jobs.move(picks, from, photos, emptyMap())
+        advanceUntilIdle()
+
+        assertEquals(linkFailed(ELSEWHERE), failures(jobs.job(delete)))
+        assertEquals(linkFailed(ELSEWHERE), failures(jobs.job(move)))
+        assertEquals(before, samba.paths())
+        assertEquals(setOf("/Photos"), nas.paths())
+    }
+
+    @Test
+    fun `a link that shows as one is still followed when it's picked to move, and only it goes`() =
+        runTest {
+            // A junction on a Windows share: what's in it says so from the inside too.
+            share.file("/Other/keep.txt", "keep").link("/Media/Album/other", "/Other")
+            val windows =
+                object : FileSystem by share {
+                    override suspend fun list(path: String) =
+                        share.list(path).map { it.copy(isBehindLink = path == ELSEWHERE) }
+                }
+            use(windows)
+            val link = windows.list("/Media/Album").single { it.isLink }
+            val from = Where("share", "/Media/Album", "Share", "Share › Media › Album")
+            val jobs = jobs()
+
+            val id = jobs.move(listOf(link), from, photos, emptyMap())
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Failure>(), jobs.job(id).failures)
+            assertEquals("keep", nas.text("/Photos/other/keep.txt"))
+            assertEquals("keep", share.text("/Other/keep.txt"))
+            assertFalse(share.exists(ELSEWHERE))
+        }
+
+    @Test
     fun `a folder whose folders above can't be looked at isn't walked without them`() = runTest {
         linkToTheTop()
         share.failures["/Media"] = FileSystemException.AccessDenied("/Media")
@@ -107,7 +196,7 @@ class SambaLinksTest : JobsFixture() {
     @Test
     fun `a link back up on a server that gives no ids is gone round only so far`() = runTest {
         samba = SambaShare(share, ids = false).link("/Media/Album/again", "/Media/Album")
-        useSamba(samba)
+        use(samba)
         val jobs = jobs()
 
         val id = jobs.copy(listOf(album()), media, photos, emptyMap())
@@ -160,9 +249,16 @@ class SambaLinksTest : JobsFixture() {
         samba.link(TOP, "/")
     }
 
-    private fun useSamba(samba: SambaShare) {
+    /** Puts a link to a folder outside Album, with a file in it, in Album. */
+    private fun linkElsewhere() {
+        share.file("/Other/keep.txt", "keep")
+        samba.link(ELSEWHERE, "/Other")
+    }
+
+    /** Has the share's drawer show [files]. */
+    private fun use(files: FileSystem) {
         drawers.value =
-            drawers.value.map { if (it.id == "share") it.copy(fileSystem = samba) else it }
+            drawers.value.map { if (it.id == "share") it.copy(fileSystem = files) else it }
     }
 
     /** The share's Album, as the drawer lists it, with its id. */
@@ -175,5 +271,8 @@ class SambaLinksTest : JobsFixture() {
     private companion object {
         /** A link to the share's top, in a folder in Album. */
         const val TOP = "/Media/Album/Day/top"
+
+        /** A link to a folder outside Album, in it. */
+        const val ELSEWHERE = "/Media/Album/other"
     }
 }

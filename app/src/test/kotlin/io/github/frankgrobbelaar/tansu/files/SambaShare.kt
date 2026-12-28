@@ -7,7 +7,8 @@ import java.io.InputStream
  * that folder, with the folder's own id, so nothing tells the two apart, and what's in the link is
  * what's in the folder. Samba asks whether a folder is empty, before deleting it, through a link
  * too, so a link to a folder with anything in it can't be deleted, nor can a folder holding a link.
- * Ids are where folders really are; [ids] false gives none, as some servers do.
+ * Ids are where folders really are, and tell what's behind a link to another place; [ids] false
+ * gives none, as some servers do.
  */
 class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = true) :
     FileSystem by real {
@@ -24,6 +25,9 @@ class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = 
 
     override suspend fun list(path: String): List<Entry> {
         val at = resolved(path)
+        // Its `..` isn't the folder it was listed in.
+        val behindLink =
+            ids && path != "/" && (at == "/" || parentOf(at) != resolved(parentOf(path)))
         val inside = real.list(at).map { shown(it, join(path, it.name), it.path) }
         val linked =
             links
@@ -31,7 +35,7 @@ class SambaShare(private val real: MemoryFileSystem, private val ids: Boolean = 
                 .map { (link, target) ->
                     shown(checkNotNull(real.stat(target)), join(path, nameOf(link)), target)
                 }
-        return inside + linked
+        return (inside + linked).map { it.copy(isBehindLink = behindLink) }
     }
 
     override suspend fun stat(path: String): Entry? =
