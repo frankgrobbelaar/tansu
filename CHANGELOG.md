@@ -5,6 +5,15 @@ What changed in each version of tansu, newest first, in plain words. A release m
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-29
+
+Links on an SMB share can be deleted and moved without losing what they lead to, a picture on show
+has a menu, and folders on a server open quickly while files are copied.
+
+- Deleting, moving or renaming a link on an SMB share leaves what it leads to alone, whether the
+  link was picked or is in a folder that was. On a server with newer software (Samba 4.20 and on, or
+  Windows), a file it led to could go in its place, and on any Samba server so could what was in a
+  folder. Where the server can't delete a link by itself, it stays, and the job says why.
 - A picture on show can be shared, with the button at its top, and renamed, deleted, looked up or
   opened in another app from the menu beside that. One on a server can be downloaded there too, into
   the phone's Download folder.
@@ -17,10 +26,6 @@ What changed in each version of tansu, newest first, in plain words. A release m
 - Pictures, videos and music copied, moved or saved onto the phone show in Gallery and other apps at
   once, where they stayed out until Android next looked for new ones.
 - Sorted by date, folders that changed today are in the right order among themselves too.
-- Deleting, moving or renaming a link on an SMB share leaves what it leads to alone, whether the
-  link was picked or is in a folder that was. On a server with newer software (Samba 4.20 and on, or
-  Windows), a file it led to could go in its place, and on any Samba server so could what was in a
-  folder. Where the server can't delete a link by itself, it stays, and the job says why.
 - A folder on a Samba share with a link in it to a folder elsewhere no longer takes on the dates of
   what's there.
 - Tapping the Back arrow of a picture, video or PDF twice goes back once, where it closed tansu.
